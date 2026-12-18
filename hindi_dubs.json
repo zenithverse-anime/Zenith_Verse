@@ -1,0 +1,371 @@
+{
+ "platform": "Crunchyroll",
+ "region": "India",
+ "updated": "November 2026",
+ "note": "Series that Crunchyroll lists with a Hindi dub for at least one season. Compiled from Crunchyroll announcements (via Anime News Network) and a fan-maintained lineup. Dubs are per season and change over time, so confirm in the audio menu. Edit this file to add or remove titles; set \"featured\": true to show a title on the home page.",
+ "titles": [
+  {
+   "title": "Jujutsu Kaisen",
+   "featured": true
+  },
+  {
+   "title": "Demon Slayer: Kimetsu no Yaiba",
+   "aliases": [
+    "kimetsu no yaiba"
+   ],
+   "featured": true
+  },
+  {
+   "title": "Chainsaw Man",
+   "featured": true
+  },
+  {
+   "title": "Spy x Family",
+   "featured": true
+  },
+  {
+   "title": "Frieren: Beyond Journey's End",
+   "aliases": [
+    "sousou no frieren"
+   ],
+   "featured": true
+  },
+  {
+   "title": "Solo Leveling",
+   "aliases": [
+    "ore dake level up na ken"
+   ],
+   "featured": true
+  },
+  {
+   "title": "Dan Da Dan",
+   "aliases": [
+    "dandadan"
+   ],
+   "featured": true
+  },
+  {
+   "title": "Naruto",
+   "featured": true
+  },
+  {
+   "title": "Naruto Shippuden",
+   "aliases": [
+    "naruto shippuuden"
+   ],
+   "featured": true
+  },
+  {
+   "title": "My Hero Academia",
+   "aliases": [
+    "boku no hero academia"
+   ],
+   "featured": true
+  },
+  {
+   "title": "One Punch Man",
+   "featured": true
+  },
+  {
+   "title": "Fullmetal Alchemist: Brotherhood",
+   "aliases": [
+    "hagane no renkinjutsushi fullmetal alchemist"
+   ],
+   "featured": true
+  },
+  {
+   "title": "Tokyo Ghoul",
+   "featured": true
+  },
+  {
+   "title": "Blue Lock",
+   "featured": true
+  },
+  {
+   "title": "Haikyu!!",
+   "aliases": [
+    "haikyuu"
+   ],
+   "featured": true
+  },
+  {
+   "title": "Dr. Stone",
+   "featured": true
+  },
+  {
+   "title": "Mushoku Tensei: Jobless Reincarnation",
+   "featured": true
+  },
+  {
+   "title": "That Time I Got Reincarnated as a Slime",
+   "aliases": [
+    "tensei shitara slime datta ken"
+   ],
+   "featured": true
+  },
+  {
+   "title": "Kaiju No. 8",
+   "aliases": [
+    "kaijuu 8 gou"
+   ],
+   "featured": true
+  },
+  {
+   "title": "Oshi no Ko",
+   "featured": true
+  },
+  {
+   "title": "Vinland Saga",
+   "featured": true
+  },
+  {
+   "title": "Tower of God",
+   "aliases": [
+    "kami no tou"
+   ],
+   "featured": true
+  },
+  {
+   "title": "Black Clover",
+   "featured": true
+  },
+  {
+   "title": "Sword Art Online"
+  },
+  {
+   "title": "Overlord"
+  },
+  {
+   "title": "KonoSuba",
+   "aliases": [
+    "kono subarashii sekai ni shukufuku wo"
+   ]
+  },
+  {
+   "title": "One Piece",
+   "featured": true
+  },
+  {
+   "title": "Fire Force",
+   "aliases": [
+    "enen no shouboutai"
+   ]
+  },
+  {
+   "title": "Code Geass",
+   "aliases": [
+    "code geass hangyaku no lelouch"
+   ]
+  },
+  {
+   "title": "Re:ZERO -Starting Life in Another World-",
+   "aliases": [
+    "re zero kara hajimeru isekai seikatsu"
+   ]
+  },
+  {
+   "title": "The Apothecary Diaries",
+   "aliases": [
+    "kusuriya no hitorigoto"
+   ]
+  },
+  {
+   "title": "The Rising of the Shield Hero",
+   "aliases": [
+    "tate no yuusha no nariagari"
+   ]
+  },
+  {
+   "title": "Assassination Classroom",
+   "aliases": [
+    "ansatsu kyoushitsu"
+   ]
+  },
+  {
+   "title": "Horimiya"
+  },
+  {
+   "title": "Dragon Ball Daima"
+  },
+  {
+   "title": "Dragon Ball Super"
+  },
+  {
+   "title": "Your Name.",
+   "aliases": [
+    "kimi no na wa"
+   ]
+  },
+  {
+   "title": "Weathering with You",
+   "aliases": [
+    "tenki no ko"
+   ]
+  },
+  {
+   "title": "Suzume",
+   "aliases": [
+    "suzume no tojimari"
+   ]
+  },
+  {
+   "title": "Wind Breaker"
+  },
+  {
+   "title": "Shangri-La Frontier"
+  },
+  {
+   "title": "Mashle: Magic and Muscles",
+   "aliases": [
+    "mashle"
+   ]
+  },
+  {
+   "title": "Zom 100: Bucket List of the Dead",
+   "aliases": [
+    "zom 100 zombie ni naru made ni shitai 100 no koto"
+   ]
+  },
+  {
+   "title": "My Dress-Up Darling",
+   "aliases": [
+    "sono bisque doll wa koi wo suru"
+   ]
+  },
+  {
+   "title": "Rent-a-Girlfriend",
+   "aliases": [
+    "kanojo okarishimasu"
+   ]
+  },
+  {
+   "title": "A Couple of Cuckoos",
+   "aliases": [
+    "kakkou no iinazuke"
+   ]
+  },
+  {
+   "title": "Rurouni Kenshin"
+  },
+  {
+   "title": "Darling in the FranXX"
+  },
+  {
+   "title": "Toilet-bound Hanako-kun",
+   "aliases": [
+    "jibaku shounen hanako kun"
+   ]
+  },
+  {
+   "title": "Ranking of Kings",
+   "aliases": [
+    "ousama ranking"
+   ]
+  },
+  {
+   "title": "The Ancient Magus' Bride",
+   "aliases": [
+    "mahoutsukai no yome"
+   ]
+  },
+  {
+   "title": "Mobile Suit Gundam: The Witch from Mercury",
+   "aliases": [
+    "kidou senshi gundam suisei no majo"
+   ]
+  },
+  {
+   "title": "Akudama Drive"
+  },
+  {
+   "title": "ReLIFE"
+  },
+  {
+   "title": "Yuri!!! on ICE"
+  },
+  {
+   "title": "Trigun Stargaze"
+  },
+  {
+   "title": "Tsukimichi: Moonlit Fantasy"
+  },
+  {
+   "title": "Black Butler",
+   "aliases": [
+    "kuroshitsuji"
+   ]
+  },
+  {
+   "title": "Log Horizon"
+  },
+  {
+   "title": "Tomb Raider King"
+  },
+  {
+   "title": "Black Torch"
+  },
+  {
+   "title": "Arifureta: From Commonplace to World's Strongest",
+   "aliases": [
+    "arifureta shokugyou de sekai saikyou"
+   ]
+  },
+  {
+   "title": "Clevatess"
+  },
+  {
+   "title": "Banished from the Hero's Party, I Decided to Live a Quiet Life in the Countryside",
+   "aliases": [
+    "shin no nakama janai to yuusha no party wo oidasareta node"
+   ]
+  },
+  {
+   "title": "The Elusive Samurai",
+   "aliases": [
+    "nige jouzu no wakagimi"
+   ]
+  },
+  {
+   "title": "Overgeared"
+  },
+  {
+   "title": "Gachiakuta"
+  },
+  {
+   "title": "Lord of Mysteries"
+  },
+  {
+   "title": "The God of High School"
+  },
+  {
+   "title": "SK8 the Infinity"
+  },
+  {
+   "title": "Alya Sometimes Hides Her Feelings in Russian",
+   "aliases": [
+    "tokidoki bosotto roshia go de dereru tonari no arya san"
+   ]
+  },
+  {
+   "title": "Reborn as a Vending Machine, I Now Wander the Dungeon",
+   "aliases": [
+    "jidouhanbaiki ni umarekawatta ore wa meikyuu wo samayou"
+   ]
+  },
+  {
+   "title": "Tokyo 24th Ward"
+  },
+  {
+   "title": "Radiant"
+  },
+  {
+   "title": "Hana-Kimi"
+  },
+  {
+   "title": "Dead Mount Death Play"
+  },
+  {
+   "title": "Possibly the Greatest Alchemist of All Time"
+  }
+ ]
+}
