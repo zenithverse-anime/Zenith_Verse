@@ -1410,7 +1410,7 @@ html[data-skin] a{color:var(--ink)}
 /* header */
 html[data-skin] header{position:sticky;top:0;left:auto;transform:none;width:100%;margin:0;border:0;border-bottom:1px solid var(--line);border-radius:0;background:color-mix(in srgb,var(--bg) 94%,transparent);box-shadow:none;padding:12px clamp(16px,3vw,48px);flex-wrap:nowrap}
 html[data-skin] .brand{display:flex;align-items:center;gap:10px;font-size:1.45rem;letter-spacing:-.03em}
-html[data-skin] .pmark{display:grid;place-items:center;width:38px;height:38px;border-radius:12px;background:var(--btn);color:var(--btnink);box-shadow:0 6px 14px #0003;flex:none}html[data-skin] .pmark svg{width:20px;height:20px}
+html[data-skin] .pmark{display:grid;place-items:center;width:38px;height:38px;background:transparent;color:#111;flex:none}html[data-skin=dark] .pmark{color:#f1efe8}html[data-skin] .pmark svg{width:34px;height:34px}
 html[data-skin] .pname{display:inline;font-family:var(--display);font-weight:700}html[data-skin] .pname i{font-weight:500}
 html[data-skin] .oldname{display:none}
 html[data-skin] .ptoggle{display:flex;gap:2px;background:var(--softc);border:1px solid var(--line);border-radius:30px;padding:4px;margin-left:auto}
@@ -1520,7 +1520,7 @@ html[data-skin] .rate,html[data-skin] .gold,html[data-skin] .hl{color:var(--gold
 html[data-skin] .nav-links a{color:var(--ink2)}
 html[data-skin] .tmode{display:grid}
 html[data-skin] .tmode{margin-left:auto}html[data-skin] .ptoggle{margin-left:0}html[data-skin] .ptoggle a{white-space:nowrap}
-@media(max-width:480px){html[data-skin] .pname{font-size:1.05rem}html[data-skin] .pname .oldname{display:none}html[data-skin] .ptoggle a{padding:8px 12px;font-size:.85rem}html[data-skin] .pmark{width:32px;height:32px}html[data-skin] header{gap:8px}}
+@media(max-width:480px){html[data-skin] .pname{font-size:1.05rem}html[data-skin] .pname .oldname{display:none}html[data-skin] .ptoggle a{padding:8px 12px;font-size:.85rem}html[data-skin] .pmark{width:32px;height:32px}html[data-skin] .pmark svg{width:30px;height:30px}html[data-skin] header{gap:8px}}
 /* light / dark switch */
 .tmode{display:none;place-items:center;width:38px;height:38px;min-height:38px;padding:0;border-radius:50%;background:var(--surf,#fff);color:var(--ink,#111);border:1px solid var(--line,#ddd);flex:none}
 .tmode svg{width:18px;height:18px}.tmode .sun{display:none}
@@ -1540,7 +1540,7 @@ html[data-skin=dark] .tmode .sun{display:block}html[data-skin=dark] .tmode .moon
 {{ ad_script() }}{{ analytics_script() }}
 </head><body data-imdb="{{ '1' if imdb_enabled else '0' }}" style="{{ theme_style }}">
 <header>
-<a class="brand" href="{{ url_for('home') }}"><span class="pmark"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 9.5V4.2l4.200 2.600a8.200 8.200 0 0 1 5.600 0L19 4.200v5.300c1 1.200 1.500 2.600 1.500 4.100 0 4-3.600 6.900-8.500 6.900s-8.500-2.900-8.500-6.900c0-1.500.5-2.900 1.500-4.100z"/><circle cx="9" cy="13" r=".9" fill="currentColor"/><circle cx="15" cy="13" r=".9" fill="currentColor"/><path d="M10.700 16.200h2.600l-1.300 1.300zM12 17.500v.8M9.800 18.600c.8.5 1.600.4 2.200-.3.600.7 1.400.8 2.200.3"/><path d="M3.200 15.500l3.800-.9M3.500 18.200l3.500-1.500M20.800 15.500l-3.800-.9M20.500 18.200L17 16.700"/></svg></span><span class="pname">Zenith <i>Verse</i></span><span class="oldname">禅 · <b>ZENITH</b> VERSE</span></a>
+<a class="brand" href="{{ url_for('home') }}"><span class="pmark"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M3.600 2.800l5.200 3.400a9.500 9.500 0 0 1 6.400 0l5.200-3.400c.5 2.600.4 5-.3 7.100 1 1.400 1.600 3 1.600 4.700 0 4.300-4 7.200-8.700 7.200S3.300 18.900 3.300 14.600c0-1.700.6-3.300 1.600-4.700-.7-2.100-.8-4.500-.3-7.100z"/><ellipse cx="8.700" cy="13" rx="1.500" ry="1.800" fill="#e9b457"/><ellipse cx="15.300" cy="13" rx="1.500" ry="1.800" fill="#e9b457"/><rect x="8.300" y="11.800" width=".8" height="2.400" rx=".4" fill="#111"/><rect x="14.900" y="11.800" width=".8" height="2.400" rx=".4" fill="#111"/></svg></span><span class="pname">Zenith <i>Verse</i></span><span class="oldname">禅 · <b>ZENITH</b> VERSE</span></a>
 <button type="button" class="tmode" aria-label="Switch light or dark mode" title="Light / dark"><svg class="moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 14.500A8.500 8.500 0 0 1 9.500 4 8.500 8.500 0 1 0 20 14.500z"/></svg><svg class="sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2.500v2M12 19.500v2M2.500 12h2M19.500 12h2M5.200 5.200l1.400 1.400M17.400 17.400l1.400 1.400M5.200 18.800l1.400-1.400M17.400 6.600l1.400-1.400"/></svg></button>
 <div class="ptoggle" role="navigation" aria-label="Sections">{% set ep0 = request.endpoint %}<a href="{{ url_for('home') }}" class="{{ 'on' if ep0 != 'watchlist' else '' }}">Discover</a><a href="{{ url_for('watchlist') }}" class="{{ 'on' if ep0 == 'watchlist' else '' }}">My list</a></div>
 <nav class="nav-links"><a href="{{ url_for('home') }}">Home</a><a href="{{ url_for('home') }}#trending">Trending</a><a href="{{ url_for('home') }}#top-rated">Top Rated</a><a href="{{ url_for('home') }}#airing">Airing</a><a href="{{ url_for('home') }}#seasons">Seasons</a><a href="{{ url_for('home', audio='hindi') }}">Hindi Dub</a><a href="{{ url_for('home') }}#genres">Genres</a><a href="{{ url_for('random_anime') }}">{{ ico("dice") }} Surprise me</a></nav>
@@ -3091,26 +3091,25 @@ def sitemap():
     return Response('<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">%s</urlset>' % body, mimetype="application/xml")
 
 def _cat_icon_png(size, maskable=False):
-    """The cat app icon, drawn with Pillow (no files needed). Maskable icons keep the art inside the safe centre."""
+    """Black cat app icon (drawn with Pillow). Maskable icons keep the art inside the safe centre."""
     from PIL import Image, ImageDraw
     S = size * 4
-    im = Image.new("RGB", (S, S), (17, 17, 17))
+    bgc = (243, 242, 238)
+    im = Image.new("RGB", (S, S), bgc)
     d = ImageDraw.Draw(im)
+    k = S * (0.62 if maskable else 0.74) / 24.0
+    o = (S - 24 * k) / 2
+    P = lambda x, y: (o + x * k, o + y * k)
+    pts = [(3.6, 2.8), (8.8, 6.2), (10.5, 6.6), (13.5, 6.6), (15.2, 6.2), (20.4, 2.8), (20.8, 6), (20.1, 9.9), (21.7, 14.6), (19.5, 18.5), (15.8, 20.6), (12, 21.2), (8.2, 20.6), (4.5, 18.5), (2.3, 14.6), (3.9, 9.9), (3.2, 6)]
+    d.polygon([P(*p) for p in pts], fill=(17, 17, 17))
+    for cx in (8.7, 15.3):
+        x, y = P(cx, 13); rx, ry = 1.5 * k, 1.8 * k
+        d.ellipse((x - rx, y - ry, x + rx, y + ry), fill=(233, 180, 87))
+        d.rounded_rectangle((x - .4 * k, y - 1.2 * k, x + .4 * k, y + 1.2 * k), radius=int(.4 * k), fill=(17, 17, 17))
+    d.polygon([P(11, 16.2), P(13, 16.2), P(12, 17.2)], fill=(214, 140, 150))
     if not maskable:
         m = Image.new("L", (S, S), 0); ImageDraw.Draw(m).rounded_rectangle((0, 0, S, S), radius=int(S * 0.22), fill=255)
-        bg = Image.new("RGB", (S, S), (243, 242, 238)); bg.paste(im, mask=m); im = bg; d = ImageDraw.Draw(im)
-    k = S * (0.62 if maskable else 0.72) / 24.0
-    ox = oy = (S - 24 * k) / 2
-    P = lambda x, y: (ox + x * k, oy + y * k)
-    w = max(2, int(1.9 * k)); W = (243, 242, 238)
-    head = [P(5, 9.5), P(5, 4.2), P(9.2, 6.8), P(14.8, 6.8), P(19, 4.2), P(19, 9.5), P(20.5, 13.6), P(19.2, 17.6), P(15.5, 19.8), P(12, 20.5), P(8.5, 19.8), P(4.8, 17.6), P(3.5, 13.6)]
-    d.line(head + [head[0]], fill=W, width=w, joint="curve")
-    for cx in (9, 15):
-        x, y = P(cx, 13); r = 0.9 * k; d.ellipse((x - r, y - r, x + r, y + r), fill=W)
-    d.polygon([P(10.7, 16.2), P(13.3, 16.2), P(12, 17.5)], fill=W)
-    d.line([P(12, 17.5), P(12, 18.3)], fill=W, width=w)
-    for a_, b_ in (((3.2, 15.5), (7, 14.6)), ((3.5, 18.2), (7, 16.7)), ((20.8, 15.5), (17, 14.6)), ((20.5, 18.2), (17, 16.7))):
-        d.line([P(*a_), P(*b_)], fill=W, width=max(2, int(1.3 * k)))
+        out = Image.new("RGB", (S, S), bgc); out.paste(im, mask=m); im = out
     return im.resize((size, size), Image.LANCZOS)
 
 @app.route("/icon-<int:size>.png")
@@ -3137,10 +3136,9 @@ def manifest():
 
 @app.route("/icon.svg")
 def icon_svg():
-    svg = ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><rect width="24" height="24" rx="5.500" fill="#111"/>'
-           '<g transform="translate(3.600 3.600) scale(.7)" fill="none" stroke="#f3f2ee" stroke-width="1.900" stroke-linecap="round" stroke-linejoin="round">'
-           '<path d="M5 9.500V4.200l4.200 2.600a8.200 8.200 0 0 1 5.600 0L19 4.200v5.300c1 1.200 1.500 2.600 1.500 4.100 0 4-3.600 6.900-8.500 6.900s-8.500-2.900-8.500-6.900c0-1.500.5-2.900 1.500-4.100z"/>'
-           '<circle cx="9" cy="13" r=".9" fill="#f3f2ee"/><circle cx="15" cy="13" r=".9" fill="#f3f2ee"/><path d="M10.700 16.200h2.600l-1.300 1.300z"/></g></svg>')
+    svg = ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><rect width="24" height="24" rx="5.500" fill="#f3f2ee"/>'
+           '<path fill="#111" d="M3.600 2.800l5.200 3.400a9.500 9.500 0 0 1 6.400 0l5.200-3.400c.5 2.600.4 5-.3 7.100 1 1.400 1.600 3 1.600 4.700 0 4.300-4 7.200-8.700 7.200S3.300 18.900 3.300 14.600c0-1.700.6-3.300 1.600-4.700-.7-2.100-.8-4.500-.3-7.100z"/>'
+           '<ellipse cx="8.700" cy="13" rx="1.500" ry="1.800" fill="#e9b457"/><ellipse cx="15.300" cy="13" rx="1.500" ry="1.800" fill="#e9b457"/></svg>')
     r = Response(svg, mimetype="image/svg+xml"); r.headers["Cache-Control"] = "public, max-age=86400"; return r
 
 SW_JS = r"""/* Zenith Verse service worker: keeps the app opening even with a weak connection. */
