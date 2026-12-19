@@ -1,0 +1,55 @@
+name: Build Android app (APK)
+
+# Runs in GitHub's cloud, so you do not need a computer with Android tools.
+# Start it from the repository's "Actions" tab: Build Android app (APK) -> Run workflow.
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "mobile/**"
+      - ".github/workflows/build-android.yml"
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Create the Android/iOS project files around the app code
+        working-directory: mobile
+        run: |
+          flutter create --project-name zenith_verse --org com.zenithverse --platforms=android,ios .
+          # the app needs internet access in release builds
+          sed -i 's#<application#<uses-permission android:name="android.permission.INTERNET"/>\n    <application#' android/app/src/main/AndroidManifest.xml
+          sed -i 's#android:label="[^"]*"#android:label="Zenith Verse"#' android/app/src/main/AndroidManifest.xml
+
+      - name: Install packages and make the app icon
+        working-directory: mobile
+        run: |
+          flutter pub get
+          dart run flutter_launcher_icons
+
+      - name: Check the code
+        working-directory: mobile
+        run: flutter analyze --no-fatal-infos --no-fatal-warnings || true
+
+      - name: Build the APK
+        working-directory: mobile
+        run: flutter build apk --release --split-per-abi
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Zenith-Verse-APK
+          path: mobile/build/app/outputs/flutter-apk/*.apk
+          retention-days: 30

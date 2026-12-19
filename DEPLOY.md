@@ -190,3 +190,15 @@ Open the site in Chrome on Android > menu > "Install app" (or Menu > "Install th
 2. Choose a package id such as `com.zenithverse.app`, keep "Generate signing key", download the zip (contains the .apk, .aab and signing key + SHA-256 fingerprint). Keep the key safe.
 3. Sideload the .apk to your phone for free. Google Play needs a one-time US$25 developer account and the .aab.
 4. To hide the browser address bar inside the app, add to the WSGI file: `os.environ["ANDROID_PACKAGE"]="com.zenithverse.app"` and `os.environ["ANDROID_SHA256"]="<fingerprint from PWABuilder>"`, then Reload. The site then serves `/.well-known/assetlinks.json`.
+
+
+## Build 19 - update, news articles, native app
+
+Update the website the same way as before (`unzip -o`, Reload). No new packages are needed.
+
+### Native Android / iOS app (not a WebView)
+The `mobile/` folder is a Flutter app that uses the website's JSON API (`/api/v1/...`: login, sign-up with human check, home, search, schedule,
+news + articles, anime detail, reviews, My List, notifications). To get an APK without a computer:
+GitHub repository > **Actions** > **Build Android app (APK)** > **Run workflow**, then download the **Zenith-Verse-APK** artifact (about 10 minutes).
+Install `app-arm64-v8a-release.apk` on the phone. If the build fails, open the failed step, copy the red error lines and send them to Claude.
+iPhone builds need a Mac + Apple Developer account (US$99/yr). Push notifications while the app is closed need a free Firebase project (not set up).

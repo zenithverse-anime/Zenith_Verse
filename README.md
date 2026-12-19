@@ -1,6 +1,7 @@
 # Zenith Verse — Flask / Python starter
 
 ## Features
+- **Build 19:** news cards with thumbnails that open full article pages (cover, author, date, related, back link); TV / tablet / landscape layouts and remote-friendly focus; JSON API `/api/v1` and a native Flutter mobile app (`mobile/`) with a GitHub workflow that builds the Android APK.
 - **Build 18:** one new look in Light + Dark mode (follows your phone, switch with the sun/moon button or Menu > Appearance), readable Today's Quote, cat logo/icon, installable app (PWA: manifest, icons, service worker, offline page) ready to wrap as an Android APK.
 - **Build 17:** light "Paper" editorial theme (default): serif headings, welcome/search intro, pill Discover / My list switch, rounded feature card, stats grid and info table on anime pages, anime images keep original colour. Other themes remain in the menu.
 - **Build 16:** the news page is never empty: when outside news sites are blocked it shows stories made from the site data (episodes airing, coming soon, trending).

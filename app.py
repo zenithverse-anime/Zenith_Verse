@@ -492,6 +492,8 @@ def guard_requests():
         if rate_count("post", ip, 60) >= 120:
             abort(429)
         rate_hit("post", ip)
+        if request.path.startswith("/api/v1/"):
+            return None                                  # token-authenticated app API: no cookies, so no CSRF risk
         sent = request.form.get("csrf_token") or request.headers.get("X-CSRF-Token", "")
         if not sent or not hmac.compare_digest(sent, session.get("_csrf", "")):
             return page("Session expired", "<h1>Please try again</h1><p class='muted'>Your page was open too long or cookies are blocked. Go back, reload the page and send the form again.</p><p><a class='btn' href='{{ url_for(\"home\") }}'>Home</a></p>"), 400
@@ -1534,6 +1536,35 @@ html[data-skin=dark] .tmode .sun{display:block}html[data-skin=dark] .tmode .moon
 /* install button */
 .installbtn{display:none}.installbtn.show{display:flex}
 @media(max-width:400px){html[data-skin] .tmode{width:34px;height:34px}}
+/* ---------- build 19: news thumbnails + article page ---------- */
+.nimg{position:relative}.nimg img{position:absolute;inset:0;z-index:1;width:100%;height:100%;object-fit:cover;background:var(--softc,#222)}.nimg span{position:absolute;inset:0;display:grid;place-items:center}
+.nimg{aspect-ratio:16/9}
+.newsfull{max-width:860px;margin:0 auto}.newsfull h1{font-family:var(--display);font-size:clamp(1.7rem,4.6vw,2.7rem);line-height:1.12;margin:.2em 0 .35em;letter-spacing:-.01em}
+.crumb{margin:0 0 14px;font-weight:600}.crumb a{color:var(--ink,inherit)}
+.ncover{border-radius:18px;overflow:hidden;aspect-ratio:16/9;background:var(--softc,#222);margin:0 0 18px}.ncover img{width:100%;height:100%;object-fit:cover;display:block}
+.nmeta{display:flex;flex-wrap:wrap;gap:6px 16px;color:var(--muted);font-size:.9rem;margin:0 0 14px}.nmeta span+span:before{content:"·";margin-right:16px}
+.nlede{font-size:1.15rem;line-height:1.6;font-weight:600;color:var(--ink,inherit)}
+.nbodytext p{font-size:1.05rem;line-height:1.75;color:var(--ink2,inherit);margin:0 0 1em;overflow-wrap:anywhere}
+.nactions{display:flex;flex-wrap:wrap;gap:10px;margin:22px 0}.nactions .btn{text-decoration:none}
+/* ---------- build 19: header on small phones, cat outline in dark ---------- */
+html[data-skin] .pname{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}html[data-skin] .brand{min-width:0;flex:0 1 auto}
+@media(max-width:430px){html[data-skin] .ptoggle{display:none}html[data-skin] .tmode{margin-left:auto}html[data-skin] .hright{margin-left:8px}}
+html[data-skin=dark] .pmark path{stroke:#f1efe8;stroke-width:.9;stroke-linejoin:round}
+html[data-skin] a.signin,html[data-skin] .authlinks a.signin{color:var(--btnink)!important;background:var(--btn)}
+/* ---------- build 19: keyboard / TV remote focus ---------- */
+a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,summary:focus-visible,[tabindex]:focus-visible{outline:3px solid var(--gold,#e9b457);outline-offset:3px;border-radius:10px}
+/* ---------- build 19: phones turned sideways ---------- */
+@media(orientation:landscape) and (max-height:520px){body{padding-bottom:72px!important}.bnav{padding:4px 6px;bottom:6px}.bnav a,.bnav button{padding:4px 10px;min-height:44px}.bnav svg{width:18px;height:18px}.bnav span,.bnav small{font-size:.68rem}
+  .intro{padding-top:12px}.intro h1{font-size:clamp(1.6rem,5vw,2.2rem)}.slide{min-height:0!important}.hero2{min-height:0}.drawer{max-height:calc(100dvh - 90px);overflow:auto}
+  header{position:static!important}}
+/* ---------- build 19: tablets ---------- */
+@media(min-width:700px) and (max-width:1100px){.ngrid{grid-template-columns:repeat(2,1fr)}.wrap{padding-left:28px;padding-right:28px}}
+/* ---------- build 19: TVs and very large screens (zoom keeps every component proportional) ---------- */
+@media(min-width:1900px){html{zoom:1.2}html[data-skin] .hbanner{left:calc(50% - 50vw/1.2);right:calc(50% - 50vw/1.2)}}
+@media(min-width:2500px){html{zoom:1.6}html[data-skin] .hbanner{left:calc(50% - 50vw/1.6);right:calc(50% - 50vw/1.6)}}
+@media(min-width:3400px){html{zoom:2.3}html[data-skin] .hbanner{left:calc(50% - 50vw/2.3);right:calc(50% - 50vw/2.3)}}
+@media(min-width:1900px) and (hover:none),(min-width:1900px) and (pointer:none){a,button{min-height:48px}}
+img{max-width:100%;height:auto}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important;scroll-behavior:auto!important}}
 @media print{header,.searchpanel,.drawer,.scrim,.totop,footer{display:none!important}body{background:#fff;color:#000}}
 </style>
@@ -2135,6 +2166,40 @@ def _plain(text, n=190):
     text = re.sub(r"\s+", " ", text).strip()
     return text if len(text) <= n else text[:n].rsplit(" ", 1)[0] + "…"
 
+def _paras(text, limit=4000):
+    """Keeps paragraph breaks from feed HTML, strips every tag, returns a list of plain paragraphs."""
+    text = re.sub(r"(?i)</p>|<br\s*/?>|</div>|</li>", "\n", text or "")
+    text = _html.unescape(re.sub(r"<[^>]+>", " ", text))
+    out = [re.sub(r"[ \t\r\f\v]+", " ", p).strip() for p in text.split("\n")]
+    out = [p for p in out if len(p) > 1]
+    joined, total = [], 0
+    for p in out:
+        total += len(p)
+        if total > limit:
+            break
+        joined.append(p)
+    return joined
+
+def _first_img(html_text):
+    m = re.search(r"""<img[^>]+src=["'](https://[^"']+)["']""", html_text or "", re.I)
+    return m.group(1) if m else ""
+
+_MEDIA = "{http://search.yahoo.com/mrss/}"
+_CONTENT = "{http://purl.org/rss/1.0/modules/content/}"
+_DC = "{http://purl.org/dc/elements/1.1/}"
+
+def _feed_image(el, html_text):
+    for tag in (_MEDIA + "thumbnail", _MEDIA + "content"):
+        for m in el.iter(tag):
+            u = m.get("url", "")
+            if u.startswith("https://") and len(u) < 400:
+                return u
+    for m in el.iter("enclosure"):
+        if (m.get("type") or "").startswith("image") and (m.get("url") or "").startswith("https://"):
+            return m.get("url")
+    img = _first_img(html_text)
+    return img if len(img) < 400 else ""
+
 def _parse_feed(source, xml_bytes):
     if len(xml_bytes) > 1_500_000 or b"<!DOCTYPE" in xml_bytes[:2000].upper() or b"<!ENTITY" in xml_bytes.upper():
         return []                                           # refuses entity-expansion tricks
@@ -2147,12 +2212,17 @@ def _parse_feed(source, xml_bytes):
             link = ""
             for l in e.findall(A_NS + "link"):
                 link = l.get("href", "")
-            rows.append((e.findtext(A_NS + "title"), link, e.findtext(A_NS + "content") or e.findtext(A_NS + "summary"),
-                         e.findtext(A_NS + "updated") or e.findtext(A_NS + "published"), True))
+            content = e.findtext(A_NS + "content") or e.findtext(A_NS + "summary") or ""
+            au = e.find(A_NS + "author")
+            rows.append((e.findtext(A_NS + "title"), link, content, e.findtext(A_NS + "updated") or e.findtext(A_NS + "published"), True,
+                         _feed_image(e, _html.unescape(content)), (au.findtext(A_NS + "name") if au is not None else "") or ""))
     else:                                                   # RSS
-        rows = [(it.findtext("title"), (it.findtext("link") or "").strip(), it.findtext("description"), it.findtext("pubDate"), False)
-                for it in root.iter("item")]
-    for title, link, desc, when, atom in rows:
+        rows = []
+        for it in root.iter("item"):
+            full = it.findtext(_CONTENT + "encoded") or it.findtext("description") or ""
+            rows.append((it.findtext("title"), (it.findtext("link") or "").strip(), full, it.findtext("pubDate"), False,
+                         _feed_image(it, full), it.findtext(_DC + "creator") or it.findtext("author") or ""))
+    for title, link, desc, when, atom, image, author in rows:
         title = _plain(title, 160)
         link = (link or "").strip()
         if not title or not link.startswith("https://") or ADULT_WORDS.search(title) or ADULT_WORDS.search(desc or ""):
@@ -2162,7 +2232,10 @@ def _parse_feed(source, xml_bytes):
         except Exception:
             ts = 0
         summary = "" if atom else _plain(desc)               # Reddit's body is link boilerplate, so only the headline is shown
-        out.append({"title": title, "summary": summary, "link": link, "source": source, "ts": ts, "own": False})
+        body = [] if atom else _paras(desc)
+        author = _plain(author.replace("/u/", ""), 60)
+        out.append({"key": "f" + hashlib.sha1(link.encode()).hexdigest()[:12], "title": title, "summary": summary, "body": body, "link": link,
+                    "source": source, "ts": ts, "own": False, "image": image, "author": author})
         if len(out) >= 24:
             break
     return out
@@ -2214,41 +2287,113 @@ def own_news(limit=30):
             ts = datetime.strptime(r["created_at"], "%Y-%m-%d %H:%M:%S").replace(tzinfo=timezone.utc).timestamp()
         except Exception:
             ts = 0
-        out.append({"id": r["id"], "title": r["title"], "summary": _plain(r["body"], 190), "body": r["body"], "link": r["link"] or "",
-                    "image": r["image"] or "", "source": "Zenith Verse", "ts": ts, "own": True})
+        out.append({"id": r["id"], "key": "o%d" % r["id"], "title": r["title"], "summary": _plain(r["body"], 190),
+                    "body": [p.strip() for p in r["body"].split("\n") if p.strip()], "link": r["link"] or "",
+                    "image": r["image"] or "", "source": "Zenith Verse", "author": "Zenith Verse Team", "ts": ts, "own": True})
     return out
+
+def _anime_name(m):
+    t = m.get("title") or {}
+    return t.get("english") or t.get("romaji") or "Untitled"
+
+def _anime_pic(m):
+    c = m.get("coverImage") or {}
+    return m.get("bannerImage") or c.get("extraLarge") or c.get("large") or ""
 
 def auto_news(limit=12):
     """Always-available stories made from the site's own anime data (airing schedule, upcoming, trending), so the news page is never empty
-    even when outside news sites are blocked. They link to the anime's page on this site."""
+    even when outside news sites are blocked. Each one opens its own article page on this site."""
     out, now = [], time.time()
-    def name(m):
-        t = m.get("title") or {}
-        return t.get("english") or t.get("romaji") or "Untitled"
+    name = _anime_name
     try:
         for m in sec_airing():
             n = m["nextAiringEpisode"]
-            out.append({"title": "Episode %s of %s airs %s" % (n["episode"], name(m), datetime.fromtimestamp(n["airingAt"], timezone.utc).strftime("%b %d")),
+            out.append({"key": "air%d" % m["id"], "title": "Episode %s of %s airs %s" % (n["episode"], name(m), datetime.fromtimestamp(n["airingAt"], timezone.utc).strftime("%b %d")),
                         "summary": "Now airing" + (" · score %.1f/10" % (m["averageScore"] / 10) if m.get("averageScore") else "") + ". Tap to see the countdown and where to watch.",
-                        "link": url_for("anime_detail", anime_id=m["id"]), "source": "Airing schedule", "ts": now - 600 - len(out), "own": False, "internal": True})
+                        "image": _anime_pic(m), "link": "", "source": "Airing schedule", "ts": now - 600 - len(out), "own": False, "internal": True})
     except Exception:
         pass
     try:
         for m in sec_upcoming()[:4]:
-            out.append({"title": "%s is coming soon" % name(m), "summary": _plain(m.get("description"), 150),
-                        "link": url_for("anime_detail", anime_id=m["id"]), "source": "Coming soon", "ts": now - 3600 - len(out), "own": False, "internal": True})
+            out.append({"key": "up%d" % m["id"], "title": "%s is coming soon" % name(m), "summary": _plain(m.get("description"), 150),
+                        "image": _anime_pic(m), "link": "", "source": "Coming soon", "ts": now - 3600 - len(out), "own": False, "internal": True})
     except Exception:
         pass
     try:
         for m in sec_trending()[:4]:
-            out.append({"title": "%s is trending right now" % name(m), "summary": _plain(m.get("description"), 150),
-                        "link": url_for("anime_detail", anime_id=m["id"]), "source": "Trending", "ts": now - 7200 - len(out), "own": False, "internal": True})
+            out.append({"key": "tr%d" % m["id"], "title": "%s is trending right now" % name(m), "summary": _plain(m.get("description"), 150),
+                        "image": _anime_pic(m), "link": "", "source": "Trending", "ts": now - 7200 - len(out), "own": False, "internal": True})
     except Exception:
         pass
     return out[:limit]
 
+def _auto_article(key):
+    """Builds the full article for a site-generated story from the anime's data."""
+    m = re.fullmatch(r"(air|up|tr)(\d{1,9})", key)
+    if not m:
+        return None
+    kind, aid = m.group(1), int(m.group(2))
+    try:
+        a = get_anime(aid)
+    except Exception:
+        return None
+    name = _anime_name(a)
+    facts = []
+    if a.get("format"): facts.append(a["format"].replace("_", " "))
+    if a.get("episodes"): facts.append("%s episodes" % a["episodes"])
+    studio = ((a.get("studios") or {}).get("nodes") or [{}])[0].get("name")
+    if studio: facts.append("studio " + studio)
+    if a.get("averageScore"): facts.append("community score %.1f/10" % (a["averageScore"] / 10))
+    if a.get("genres"): facts.append("genres: " + ", ".join(a["genres"][:4]))
+    paras = []
+    when = time.time()
+    if kind == "air":
+        nxt = None
+        try:
+            for x in sec_airing():
+                if x["id"] == aid:
+                    nxt = x["nextAiringEpisode"]
+        except Exception:
+            pass
+        if nxt:
+            when = nxt["airingAt"]
+            paras.append("Episode %s of %s is scheduled to air on %s (UTC). The series is currently airing, so a new episode arrives every week." % (
+                nxt["episode"], name, datetime.fromtimestamp(nxt["airingAt"], timezone.utc).strftime("%B %d, %Y")))
+        title = "Episode %s of %s airs %s" % (nxt["episode"], name, datetime.fromtimestamp(nxt["airingAt"], timezone.utc).strftime("%b %d")) if nxt else "%s is airing now" % name
+    elif kind == "up":
+        title = "%s is coming soon" % name
+        paras.append("%s has not aired yet. Add it to your list so you do not miss the premiere." % name)
+    else:
+        title = "%s is trending right now" % name
+        paras.append("%s is one of the most-watched anime at the moment, with %s fans following it." % (name, "{:,}".format(a.get("popularity") or 0)))
+    desc = _plain(a.get("description"), 1400)
+    if desc:
+        paras.append("About the story: " + desc)
+    if facts:
+        paras.append("Quick facts: " + "; ".join(facts) + ".")
+    return {"key": key, "title": title, "summary": _plain(a.get("description"), 160), "body": paras, "image": _anime_pic(a), "link": "", "source": {"air": "Airing schedule", "up": "Coming soon", "tr": "Trending"}[kind],
+            "author": "Zenith Verse Desk", "ts": when, "own": False, "internal": True, "anime_id": aid}
+
+def find_news(key):
+    """One story by key: owner post (o123), feed story (f...), or site-generated story (air/up/tr + anime id)."""
+    if key[:1] == "o" and key[1:].isdigit():
+        for n in own_news(200):
+            if n["key"] == key:
+                return n
+        return None
+    if key[:1] == "f":
+        for n in feed_news():
+            if n.get("key") == key:
+                return n
+        return None
+    return _auto_article(key)
+
 def all_news(limit, wait=False):
-    items = own_news(limit) + feed_news(wait)
+    feed = feed_news(wait)
+    for n in feed:                                           # items cached by an older build have no key yet
+        if "key" not in n:
+            n["key"] = "f" + hashlib.sha1(n["link"].encode()).hexdigest()[:12]
+    items = own_news(limit) + feed
     items.sort(key=lambda x: x["ts"], reverse=True)
     if len(items) < limit:
         items += auto_news(limit - len(items))
@@ -2263,13 +2408,11 @@ def ago_filter(ts):
     return "just now"
 
 NEWS_CARDS = """
-{% macro ncard(n) %}<article class="ncard">{% if n.own %}<a class="nimg" href="{{ url_for('news_post', post_id=n.id) }}">{% if n.image %}<img src="{{ n.image }}" alt="" loading="lazy">{% else %}<span>{{ ico('star') }}</span>{% endif %}</a>
-  {% elif n.internal %}<a class="nimg" href="{{ n.link }}"><span>{{ ico('signal') }}</span></a>
-  {% else %}<a class="nimg" href="{{ n.link }}" target="_blank" rel="noopener noreferrer nofollow"><span>{{ ico('signal') }}</span></a>{% endif %}
-  <div class="nbody"><small class="nsrc"><b>{{ n.source }}</b>{% if not n.internal %} · {{ n.ts|ago }}{% endif %}</small>
-    <h3>{% if n.own %}<a href="{{ url_for('news_post', post_id=n.id) }}">{{ n.title }}</a>{% elif n.internal %}<a href="{{ n.link }}">{{ n.title }}</a>{% else %}<a href="{{ n.link }}" target="_blank" rel="noopener noreferrer nofollow">{{ n.title }}</a>{% endif %}</h3>
+{% macro ncard(n) %}<article class="ncard"><a class="nimg" href="{{ url_for('news_article', key=n.key) }}" tabindex="-1" aria-hidden="true">{% if n.image %}<img src="{{ n.image }}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="this.remove()">{% endif %}<span>{{ ico('signal') }}</span></a>
+  <div class="nbody"><small class="nsrc"><b>{{ n.source }}</b>{% if n.ts and not n.internal %} · {{ n.ts|ago }}{% endif %}</small>
+    <h3><a href="{{ url_for('news_article', key=n.key) }}">{{ n.title }}</a></h3>
     {% if n.summary %}<p>{{ n.summary }}</p>{% endif %}
-    {% if n.own %}<a class="more" href="{{ url_for('news_post', post_id=n.id) }}">Read more</a>{% elif n.internal %}<a class="more" href="{{ n.link }}">Open &rsaquo;</a>{% else %}<a class="more" href="{{ n.link }}" target="_blank" rel="noopener noreferrer nofollow">Read on {{ n.source }} &#8599;</a>{% endif %}</div></article>{% endmacro %}"""
+    <a class="more" href="{{ url_for('news_article', key=n.key) }}">Read story &rsaquo;</a></div></article>{% endmacro %}"""
 
 @app.template_global()
 def ncards(items):
@@ -2280,7 +2423,7 @@ def news_page():
     items = all_news(30, wait=True)
     return page("Anime news", NEWS_CARDS + """
     <section class="genre-hero"><p class="eyebrow-s">LATEST</p><h1>Anime <em>news</em></h1>
-      <p class="muted">Headlines from around the anime world. Tap a story to read it on the original site.</p></section>
+      <p class="muted">Headlines from around the anime world. Tap any story to read it here.</p></section>
     {% if is_admin() %}<details class="filters"><summary>{{ ico('plus') }} Write a news post</summary>
       <form method="post" action="{{ url_for('news_add') }}" class="fgrid" style="display:block;padding-bottom:16px">
         <label>Title<input name="title" maxlength="140" required></label>
@@ -2312,18 +2455,38 @@ def news_add():
         flash("News published.")
     return redirect(url_for("news_page"))
 
-@app.route("/news/<int:post_id>")
-def news_post(post_id):
-    row = safe_db(lambda c: c.execute("SELECT * FROM news WHERE id=?", (post_id,)).fetchone(), None)
-    if not row:
+def _fmt_news_date(ts):
+    try:
+        return datetime.fromtimestamp(ts, timezone.utc).strftime("%B %d, %Y") if ts else ""
+    except Exception:
+        return ""
+
+@app.route("/news/<key>")
+def news_article(key):
+    if not re.fullmatch(r"[a-z]{1,3}[0-9a-f]{1,16}", key):
         abort(404)
-    return page(row["title"], """
-    <article class="panel newsfull"><p class="eyebrow-s">ZENITH VERSE NEWS · {{ r.created_at[:10] }}</p><h1>{{ r.title }}</h1>
-      {% if r.image %}<img class="nbig" src="{{ r.image }}" alt="">{% endif %}
-      {% for para in r.body.split('\n') if para.strip() %}<p>{{ para }}</p>{% endfor %}
-      {% if r.link %}<p><a class="btn ghost" href="{{ r.link }}" target="_blank" rel="noopener noreferrer nofollow">Original source &#8599;</a></p>{% endif %}
-      {% if is_admin() %}<form method="post" action="{{ url_for('news_delete', post_id=r.id) }}"><button class="secondary">Delete this post</button></form>{% endif %}
-      <p><a href="{{ url_for('news_page') }}">&larr; All news</a></p></article>""", r=row, desc=_plain(row["body"], 150))
+    n = find_news(key)
+    if not n:
+        abort(404)
+    related = [x for x in all_news(14) if x["key"] != key][:6]
+    return page(n["title"], NEWS_CARDS + """
+    <article class="newsfull">
+      <p class="crumb"><a href="{{ url_for('news_page') }}">&larr; All news</a></p>
+      {% if n.image %}<div class="ncover"><img src="{{ n.image }}" alt="" decoding="async" fetchpriority="high" referrerpolicy="no-referrer" onerror="this.parentNode.remove()"></div>{% endif %}
+      <p class="eyebrow-s">{{ n.source|upper }}</p>
+      <h1>{{ n.title }}</h1>
+      <p class="nmeta">{% if date %}<span>{{ date }}</span>{% endif %}{% if n.author %}<span>By {{ n.author }}</span>{% endif %}</p>
+      {% if n.summary %}<p class="nlede">{{ n.summary }}</p>{% endif %}
+      <div class="nbodytext">{% for para in n.body if para != n.summary %}<p>{{ para }}</p>{% endfor %}</div>
+      <p class="nactions">
+        {% if n.anime_id %}<a class="btn" href="{{ url_for('anime_detail', anime_id=n.anime_id) }}">Open this anime</a>{% endif %}
+        {% if n.link %}<a class="btn ghost" href="{{ n.link }}" target="_blank" rel="noopener noreferrer nofollow">Read the full story on {{ n.source }} &#8599;</a>{% endif %}
+        <a class="btn ghost" href="{{ url_for('news_page') }}">Back to news</a></p>
+      {% if n.own and is_admin() %}<form method="post" action="{{ url_for('news_delete', post_id=n.id) }}"><button class="secondary">Delete this post</button></form>{% endif %}
+    </article>
+    {% if related %}<section class="sec"><div class="sh"><h2>More <em>news</em></h2><a href="{{ url_for('news_page') }}">All news &#8599;</a></div>
+      <div class="ngrid">{% for x in related %}{{ ncard(x) }}{% endfor %}</div></section>{% endif %}""",
+        n=n, date=_fmt_news_date(n.get("ts")), related=related, desc=_plain(n.get("summary") or " ".join(n.get("body") or []), 150), og_image=n.get("image") or None)
 
 @app.route("/news/<int:post_id>/delete", methods=["POST"])
 def news_delete(post_id):
@@ -3061,6 +3224,307 @@ def admin():
     <section class="panel"><h2>Devices</h2><table class="tbl">{% for d in devs %}<tr><td>{{ d.device|title }}</td><td>{{ d.n }}</td></tr>{% else %}<tr><td class="muted">No data yet.</td></tr>{% endfor %}</table></section></div>
     <section class="panel"><h2>Feedback inbox</h2>{% for f in fb %}<div class="fb"><b>{{ f.kind }}</b> · <small>{{ f.created_at }} · {{ f.username or 'guest' }}{% if f.contact %} · {{ f.contact }}{% endif %}</small><p style="margin:6px 0 0;white-space:pre-wrap">{{ f.message }}</p></div>{% else %}<p class="muted">No messages yet.</p>{% endfor %}</section>""",
         tz="IST" if SITE_TZ.utcoffset(None) == timedelta(hours=5.5) else "site time", live=live, t_today=t_today, t7=t7, t30=t30, users=users, fbn=fbn, bars=bars, pages=pages, anime=anime, refs=refs, devs=devs, fb=fb)
+
+
+# ======================================================================================
+# JSON API v1 for the native mobile app (Android / iOS). Same data and same safety rules as the website:
+# adult content filtered, human check on sign-up, rate limits, hashed passwords. Auth = signed Bearer token.
+# ======================================================================================
+from itsdangerous import URLSafeTimedSerializer, BadSignature, SignatureExpired
+_api_ser = URLSafeTimedSerializer(app.secret_key, salt="zenith-api-v1")
+API_TOKEN_DAYS = 60
+
+def _api_json(data, status=200, cache=0):
+    r = jsonify(data); r.status_code = status
+    r.headers["Cache-Control"] = ("public, max-age=%d" % cache) if cache else "no-store"
+    return r
+
+def _api_err(msg, status=400):
+    return _api_json({"ok": False, "error": msg}, status)
+
+def _api_user(required=False):
+    """Returns the user row for a valid Bearer token, else None."""
+    h = request.headers.get("Authorization", "")
+    if h.startswith("Bearer ") and len(h) < 400:
+        try:
+            uid = _api_ser.loads(h[7:], max_age=API_TOKEN_DAYS * 86400)["u"]
+            return safe_db(lambda c: c.execute("SELECT id,username,bio,avatar,created_at FROM users WHERE id=?", (uid,)).fetchone(), None)
+        except (BadSignature, SignatureExpired, KeyError, TypeError):
+            return None
+    return None
+
+def api_auth(fn):
+    @wraps(fn)
+    def wrapped(*a, **kw):
+        u = _api_user()
+        if not u:
+            return _api_err("Please log in again.", 401)
+        request.api_user = u
+        return fn(*a, **kw)
+    return wrapped
+
+def _api_login_payload(user):
+    return {"ok": True, "token": _api_ser.dumps({"u": user["id"]}), "user": _api_public(user)}
+
+def _api_public(u):
+    return {"id": u["id"], "username": u["username"], "bio": u["bio"] or "", "joined": (u["created_at"] or "")[:10],
+            "avatar": url_for("static", filename="uploads/" + u["avatar"], _external=True) if u["avatar"] and "/" not in u["avatar"] else ""}
+
+def _api_body():
+    d = request.get_json(silent=True)
+    return d if isinstance(d, dict) else {}
+
+def _card_json(m):
+    c = m.get("coverImage") or {}
+    t = m.get("title") or {}
+    return {"id": m["id"], "title": t.get("english") or t.get("romaji") or "Untitled", "native": t.get("native") or "",
+            "image": c.get("large") or c.get("extraLarge") or "", "imageXl": c.get("extraLarge") or c.get("large") or "",
+            "banner": m.get("bannerImage") or "", "score": round(m["averageScore"] / 10, 1) if m.get("averageScore") else None,
+            "year": m.get("seasonYear"), "season": m.get("season"), "format": (m.get("format") or "").replace("_", " "),
+            "episodes": m.get("episodes"), "status": m.get("status"), "genres": (m.get("genres") or [])[:4],
+            "popularity": m.get("popularity"), "description": _plain(m.get("description"), 260) if m.get("description") else "",
+            "nextEpisode": ({"episode": m["nextAiringEpisode"]["episode"], "at": m["nextAiringEpisode"]["airingAt"]} if m.get("nextAiringEpisode") else None)}
+
+def _news_json(n, full=False):
+    out = {"key": n["key"], "title": n["title"], "summary": n.get("summary", ""), "image": n.get("image", ""), "source": n.get("source", ""),
+           "ts": int(n.get("ts") or 0), "author": n.get("author", "")}
+    if full:
+        out.update({"body": n.get("body") or [], "link": n.get("link", ""), "animeId": n.get("anime_id")})
+    return out
+
+@app.route("/api/v1/ping")
+def api_ping():
+    return _api_json({"ok": True, "name": "Zenith Verse", "api": 1, "time": int(time.time())})
+
+@app.route("/api/v1/captcha")
+def api_captcha():
+    if rate_count("apicap", client_ip(), 600) >= 40:
+        return _api_err("Too many requests.", 429)
+    rate_hit("apicap", client_ip())
+    try:
+        text = "".join(_rnd.choice(CAPTCHA_CHARS) for _ in range(5))
+        image, question, answer = _captcha_image(text), "", text
+    except Exception:
+        a, b = _rnd.randint(2, 9), _rnd.randint(2, 9)
+        image, question, answer = "", "%d + %d = ?" % (a, b), str(a + b)
+    base = "%d.%s" % (int(time.time()) + CAPTCHA_TTL, secrets.token_urlsafe(9))
+    return _api_json({"ok": True, "token": "%s.%s" % (base, _sig(base, answer)), "image": image, "question": question})
+
+@app.route("/api/v1/register", methods=["POST"])
+def api_register():
+    d = _api_body(); ip = client_ip()
+    username, password = str(d.get("username", "")).strip(), str(d.get("password", ""))
+    if rate_count("signup", ip, 3600) >= 5:
+        return _api_err("Too many sign-ups from your network. Try again in an hour.", 429)
+    if not USERNAME_RE.fullmatch(username):
+        return _api_err("Username must be 3–30 characters: letters, numbers, dot, dash or underscore.")
+    if name_reserved(username):
+        return _api_err("That username is reserved. Please choose another one.")
+    pp = password_problem(password, username)
+    if pp:
+        return _api_err(pp)
+    if not verify_human({"captcha_token": str(d.get("captchaToken", "")), "captcha_answer": str(d.get("captchaAnswer", ""))}):
+        return _api_err("Human check failed. Type the characters from the new image.")
+    try:
+        with db() as conn:
+            if conn.execute("SELECT 1 FROM users WHERE lower(username)=lower(?)", (username,)).fetchone():
+                return _api_err("That username is already taken.", 409)
+            cur = conn.execute("INSERT INTO users(username,email,password_hash,is_verified) VALUES(?,?,?,1)",
+                               (username, username.lower() + "@users.invalid", generate_password_hash(password)))
+            uid = cur.lastrowid
+    except sqlite3.IntegrityError:
+        return _api_err("That username is already taken.", 409)
+    rate_hit("signup", ip)
+    user = safe_db(lambda c: c.execute("SELECT id,username,bio,avatar,created_at FROM users WHERE id=?", (uid,)).fetchone(), None)
+    return _api_json(_api_login_payload(user), 201)
+
+@app.route("/api/v1/login", methods=["POST"])
+def api_login():
+    d = _api_body(); ip = client_ip()
+    username, password = str(d.get("username", "")).strip()[:40], str(d.get("password", ""))[:200]
+    ukey = ip + "|" + username.lower()
+    if rate_count("loginfail", ukey, 900) >= 8 or rate_count("loginfail_ip", ip, 900) >= 30:
+        return _api_err("Too many failed attempts. Please wait 15 minutes.", 429)
+    need = rate_count("loginfail_ip", ip, 900) >= 3 or rate_count("loginfail", ukey, 900) >= 3
+    if need and not verify_human({"captcha_token": str(d.get("captchaToken", "")), "captcha_answer": str(d.get("captchaAnswer", ""))}):
+        return _api_json({"ok": False, "error": "Please complete the human check.", "needCaptcha": True}, 403)
+    user = safe_db(lambda c: c.execute("SELECT * FROM users WHERE lower(username)=lower(?)", (username,)).fetchone(), None)
+    if user and check_password_hash(user["password_hash"], password):
+        return _api_json(_api_login_payload(user))
+    rate_hit("loginfail", ukey); rate_hit("loginfail_ip", ip)
+    need = rate_count("loginfail", ukey, 900) >= 3
+    return _api_json({"ok": False, "error": "Incorrect username or password.", "needCaptcha": bool(need)}, 401)
+
+@app.route("/api/v1/me", methods=["GET", "POST"])
+@api_auth
+def api_me():
+    u = request.api_user
+    if request.method == "POST":
+        bio = str(_api_body().get("bio", ""))[:300]
+        with db() as c:
+            c.execute("UPDATE users SET bio=? WHERE id=?", (bio, u["id"]))
+        u = safe_db(lambda c: c.execute("SELECT id,username,bio,avatar,created_at FROM users WHERE id=?", (u["id"],)).fetchone(), u)
+    n = safe_db(lambda c: c.execute("SELECT COUNT(*) FROM watchlist WHERE user_id=?", (u["id"],)).fetchone()[0], 0)
+    r = safe_db(lambda c: c.execute("SELECT COUNT(*) FROM reviews WHERE user_id=?", (u["id"],)).fetchone()[0], 0)
+    return _api_json({"ok": True, "user": _api_public(u), "stats": {"list": n, "reviews": r}})
+
+@app.route("/api/v1/home")
+def api_home():
+    sec = home_sections()
+    trending = sec.get("trending") or []
+    hero = [m for m in trending if m.get("bannerImage")][:6] or trending[:6]
+    return _api_json({"ok": True, "hero": [_card_json(m) for m in hero], "trending": [_card_json(m) for m in trending],
+                      "top": [_card_json(m) for m in sec.get("top") or []], "airing": [_card_json(m) for m in sec.get("airing") or []],
+                      "upcoming": [_card_json(m) for m in sec.get("upcoming") or []],
+                      "hindi": [_card_json(m) for m in (sec.get("hindi") or [])[:12]],
+                      "genres": GENRES, "news": [_news_json(n) for n in all_news(6)]}, cache=120)
+
+@app.route("/api/v1/browse")
+def api_browse():
+    a = request.args
+    try:
+        page_no = max(1, min(int(a.get("page", 1)), 50))
+    except ValueError:
+        page_no = 1
+    def num(k):
+        try:
+            return int(a.get(k)) if a.get(k) else None
+        except ValueError:
+            return None
+    q = (a.get("q") or "").strip()[:80] or None
+    try:
+        media, more = browse_anime(category=a.get("category") if a.get("category") in CATEGORIES else "trending", genre=a.get("genre") or None,
+                                   search=q, page=page_no, per_page=24, fmt=a.get("format"), status=a.get("status"), sort=a.get("sort"),
+                                   year=num("year"), score=num("score"))
+    except Exception:
+        return _api_err("Anime data is busy. Please try again.", 503)
+    return _api_json({"ok": True, "items": [_card_json(m) for m in media], "hasNext": more, "page": page_no}, cache=60)
+
+@app.route("/api/v1/schedule")
+def api_schedule():
+    try:
+        media = _page(RICH_FIELDS + " nextAiringEpisode { airingAt episode }", 40, "POPULARITY_DESC", ", status: RELEASING")
+    except Exception:
+        return _api_err("Schedule is busy. Please try again.", 503)
+    items = sorted([m for m in media if m.get("nextAiringEpisode")], key=lambda m: m["nextAiringEpisode"]["airingAt"])
+    return _api_json({"ok": True, "items": [_card_json(m) for m in items]}, cache=300)
+
+@app.route("/api/v1/anime/<int:anime_id>")
+def api_anime(anime_id):
+    try:
+        a = get_anime(anime_id)
+    except LookupError:
+        return _api_err("Anime not found.", 404)
+    except Exception:
+        return _api_err("Anime data is busy. Please try again.", 503)
+    out = _card_json(a)
+    out.update({"description": _plain(a.get("description"), 3000), "duration": a.get("duration"), "source": a.get("source"), "favourites": a.get("favourites"),
+                "studios": [n["name"] for n in (a.get("studios") or {}).get("nodes", [])], "start": fdate(a.get("startDate")), "end": fdate(a.get("endDate")),
+                "seasonLabel": season_label(a), "hindi": bool(has_hindi(a))})
+    u = _api_user()
+    out["inList"] = None
+    if u:
+        row = safe_db(lambda c: c.execute("SELECT status FROM watchlist WHERE user_id=? AND anime_id=?", (u["id"], anime_id)).fetchone(), None)
+        out["inList"] = row["status"] if row else None
+    out["reviews"] = [{"user": r["username"], "rating": r["rating"], "body": r["body"], "at": (r["created_at"] or "")[:10]} for r in
+        safe_db(lambda c: c.execute("SELECT u.username,r.rating,r.body,r.created_at FROM reviews r JOIN users u ON u.id=r.user_id WHERE r.anime_id=? ORDER BY r.created_at DESC LIMIT 20", (anime_id,)).fetchall(), [])]
+    return _api_json({"ok": True, "anime": out}, cache=60 if not u else 0)
+
+@app.route("/api/v1/anime/<int:anime_id>/review", methods=["POST"])
+@api_auth
+def api_review(anime_id):
+    d = _api_body(); u = request.api_user
+    try:
+        rating = int(d.get("rating"))
+    except (TypeError, ValueError):
+        return _api_err("Choose a rating from 1 to 10.")
+    body = str(d.get("body", "")).strip()[:2000]
+    if not 1 <= rating <= 10 or len(body) < 3:
+        return _api_err("Write a short review and choose a rating from 1 to 10.")
+    if rate_count("apireview", str(u["id"]), 600) >= 10:
+        return _api_err("You are doing that too fast. Please wait a few minutes.", 429)
+    rate_hit("apireview", str(u["id"]))
+    title = str(d.get("title", "")).strip()[:200] or "Anime #%d" % anime_id
+    with db() as c:
+        c.execute("INSERT INTO reviews(user_id,anime_id,anime_title,rating,body) VALUES(?,?,?,?,?)", (u["id"], anime_id, title, rating, body))
+    return _api_json({"ok": True}, 201)
+
+@app.route("/api/v1/news")
+def api_news():
+    try:
+        pn = max(1, min(int(request.args.get("page", 1)), 5))
+    except ValueError:
+        pn = 1
+    items = all_news(60, wait=True)
+    return _api_json({"ok": True, "items": [_news_json(n) for n in items[(pn - 1) * 12: pn * 12]], "hasNext": len(items) > pn * 12}, cache=120)
+
+@app.route("/api/v1/news/<key>")
+def api_news_article(key):
+    if not re.fullmatch(r"[a-z]{1,3}[0-9a-f]{1,16}", key):
+        return _api_err("Story not found.", 404)
+    n = find_news(key)
+    if not n:
+        return _api_err("Story not found.", 404)
+    related = [x for x in all_news(14) if x["key"] != key][:6]
+    return _api_json({"ok": True, "article": _news_json(n, full=True), "related": [_news_json(x) for x in related]}, cache=120)
+
+@app.route("/api/v1/list")
+@api_auth
+def api_list():
+    u = request.api_user
+    rows = safe_db(lambda c: c.execute("SELECT anime_id,anime_title,status,added_at FROM watchlist WHERE user_id=? ORDER BY added_at DESC", (u["id"],)).fetchall(), [])
+    posters = poster_map([r["anime_id"] for r in rows][:150])
+    items = []
+    for r in rows:
+        p = posters.get(r["anime_id"]) or {}
+        items.append({"id": r["anime_id"], "title": r["anime_title"], "status": r["status"], "image": (p.get("coverImage") or {}).get("large", ""),
+                      "episodes": p.get("episodes"), "format": (p.get("format") or "").replace("_", " ")})
+    return _api_json({"ok": True, "items": items})
+
+@app.route("/api/v1/list/<int:anime_id>", methods=["POST", "DELETE"])
+@api_auth
+def api_list_set(anime_id):
+    u = request.api_user
+    if request.method == "DELETE":
+        with db() as c:
+            c.execute("DELETE FROM watchlist WHERE user_id=? AND anime_id=?", (u["id"], anime_id))
+        return _api_json({"ok": True, "status": None})
+    d = _api_body()
+    status = d.get("status") if d.get("status") in ("Plan to Watch", "Watching", "Completed", "Dropped") else "Plan to Watch"
+    title = str(d.get("title", "")).strip()[:200] or "Anime #%d" % anime_id
+    with db() as c:
+        if c.execute("SELECT 1 FROM watchlist WHERE user_id=? AND anime_id=?", (u["id"], anime_id)).fetchone():
+            c.execute("UPDATE watchlist SET status=? WHERE user_id=? AND anime_id=?", (status, u["id"], anime_id))
+        else:
+            c.execute("INSERT INTO watchlist(user_id,anime_id,anime_title,status) VALUES(?,?,?,?)", (u["id"], anime_id, title, status))
+    return _api_json({"ok": True, "status": status})
+
+@app.route("/api/v1/notifications")
+@api_auth
+def api_notifications():
+    """Latest stories plus airing alerts for anime on the user's list. The app remembers what it has already shown."""
+    u = request.api_user
+    items = [{"id": "n-" + n["key"], "type": "news", "title": n["title"], "body": n.get("summary", ""), "image": n.get("image", ""),
+              "ts": int(n.get("ts") or 0), "newsKey": n["key"]} for n in all_news(8)]
+    try:
+        ids = [r["anime_id"] for r in safe_db(lambda c: c.execute("SELECT anime_id FROM watchlist WHERE user_id=? AND status IN ('Watching','Plan to Watch')", (u["id"],)).fetchall(), [])][:40]
+        if ids:
+            q = "query ($ids: [Int]) { Page(page: 1, perPage: 50) { media(id_in: $ids, type: ANIME, status: RELEASING) { id title { romaji english } coverImage { large } nextAiringEpisode { airingAt episode } } } }"
+            for m in anilist(q, {"ids": ids})["Page"]["media"]:
+                n = m.get("nextAiringEpisode")
+                if n and n["airingAt"] - time.time() < 3 * 86400:
+                    nm = (m["title"].get("english") or m["title"].get("romaji"))
+                    items.append({"id": "a-%d-%d" % (m["id"], n["episode"]), "type": "airing", "title": "Episode %d of %s airs soon" % (n["episode"], nm),
+                                  "body": "Airs " + datetime.fromtimestamp(n["airingAt"], timezone.utc).strftime("%b %d, %H:%M UTC"), "image": m["coverImage"]["large"],
+                                  "ts": int(n["airingAt"]), "animeId": m["id"]})
+    except Exception:
+        pass
+    items.sort(key=lambda x: x["ts"], reverse=True)
+    return _api_json({"ok": True, "items": items[:30]})
+
+@app.route("/api/v1/<path:_rest>", methods=["GET", "POST", "DELETE"])
+def api_not_found(_rest):
+    return _api_err("Unknown endpoint.", 404)
 
 @app.route("/random")
 def random_anime():

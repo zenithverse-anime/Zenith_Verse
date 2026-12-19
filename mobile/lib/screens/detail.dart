@@ -1,0 +1,281 @@
+import 'package:flutter/material.dart';
+
+import '../api.dart';
+import '../theme.dart';
+import '../widgets.dart';
+import 'account.dart';
+
+const _statuses = [
+  ['Watching', Icons.play_arrow_rounded],
+  ['Plan to Watch', Icons.schedule_rounded],
+  ['Completed', Icons.check_circle_outline_rounded],
+  ['Dropped', Icons.cancel_outlined],
+];
+
+class DetailScreen extends StatefulWidget {
+  final int id;
+  final String? title;
+  const DetailScreen({super.key, required this.id, this.title});
+  @override
+  State<DetailScreen> createState() => _DetailScreenState();
+}
+
+class _DetailScreenState extends State<DetailScreen> {
+  late Future<Map<String, dynamic>> _f;
+  String? _status;
+  bool _statusInit = false;
+  bool _more = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _f = Api.get('/api/v1/anime/${widget.id}');
+  }
+
+  void _reload() => setState(() {
+        _statusInit = false;
+        _f = Api.get('/api/v1/anime/${widget.id}');
+      });
+
+  Future<void> _setStatus(Map<String, dynamic> a, String status) async {
+    if (!Api.loggedIn) {
+      final ok = await openAuth(context);
+      if (ok != true) return;
+      _reload();
+      return;
+    }
+    try {
+      if (_status == status) {
+        await Api.removeFromList(widget.id);
+        setState(() => _status = null);
+        if (mounted) toast(context, 'Removed from your list');
+      } else {
+        final s = await Api.setStatus(widget.id, a['title'] as String, status);
+        setState(() => _status = s);
+        if (mounted) toast(context, 'Saved as $status');
+      }
+    } catch (e) {
+      if (mounted) toast(context, e.toString());
+    }
+  }
+
+  Future<void> _review(Map<String, dynamic> a) async {
+    if (!Api.loggedIn) {
+      final ok = await openAuth(context);
+      if (ok == true) _reload();
+      return;
+    }
+    final done = await showModalBottomSheet<bool>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (_) => _ReviewSheet(id: widget.id, title: a['title'] as String),
+    );
+    if (done == true) _reload();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = Pal.of(context);
+    return Scaffold(
+      body: FutureBuilder<Map<String, dynamic>>(
+        future: _f,
+        builder: (c, snap) {
+          if (snap.connectionState != ConnectionState.done) {
+            return Scaffold(appBar: AppBar(title: Text(widget.title ?? '')), body: const Center(child: CircularProgressIndicator()));
+          }
+          if (snap.hasError) {
+            return Scaffold(appBar: AppBar(), body: ErrorView(snap.error.toString(), _reload));
+          }
+          final a = (snap.data!['anime'] as Map).cast<String, dynamic>();
+          if (!_statusInit) {
+            _status = a['inList'] as String?;
+            _statusInit = true;
+          }
+          final reviews = ((a['reviews'] ?? []) as List).cast<Map<String, dynamic>>();
+          final desc = (a['description'] ?? '') as String;
+          final facts = <List<String>>[
+            ['Format', '${a['format'] ?? ''}'],
+            ['Episodes', '${a['episodes'] ?? '?'}'],
+            if (a['duration'] != null) ['Duration', '${a['duration']} min'],
+            ['Status', '${a['status'] ?? ''}'.replaceAll('_', ' ').toLowerCase()],
+            ['Season', '${a['seasonLabel'] ?? ''}'],
+            if (((a['start'] ?? '') as String).isNotEmpty) ['Aired', '${a['start']}'],
+            if (((a['studios'] ?? []) as List).isNotEmpty) ['Studio', (a['studios'] as List).join(', ')],
+            if (a['source'] != null) ['Source', '${a['source']}'.replaceAll('_', ' ').toLowerCase()],
+          ];
+          return MaxWidth(
+            width: 1000,
+            child: CustomScrollView(slivers: [
+              SliverAppBar(
+                pinned: true,
+                expandedHeight: 250,
+                backgroundColor: p.bg,
+                flexibleSpace: FlexibleSpaceBar(
+                  background: Stack(fit: StackFit.expand, children: [
+                    NetImage(((a['banner'] ?? '') as String).isNotEmpty ? a['banner'] as String : (a['imageXl'] ?? '') as String),
+                    DecoratedBox(decoration: BoxDecoration(gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [const Color(0x00000000), p.bg], stops: const [0.4, 1]))),
+                  ]),
+                ),
+              ),
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
+                      Transform.translate(offset: const Offset(0, -34), child: NetImage((a['imageXl'] ?? '') as String, width: 112, height: 164, radius: 14)),
+                      const SizedBox(width: 14),
+                      Expanded(
+                        child: Padding(
+                          padding: const EdgeInsets.only(bottom: 8),
+                          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                            Text(a['title'] as String, style: serif.copyWith(fontSize: 24, height: 1.12, color: p.ink)),
+                            if (((a['native'] ?? '') as String).isNotEmpty) Text(a['native'] as String, style: TextStyle(color: p.muted)),
+                          ]),
+                        ),
+                      ),
+                    ]),
+                    Transform.translate(
+                      offset: const Offset(0, -18),
+                      child: Wrap(spacing: 8, runSpacing: 8, children: [
+                        if (a['score'] != null) Chip(label: Text('★ ${a['score']}', style: TextStyle(color: p.gold, fontWeight: FontWeight.w800))),
+                        if (a['year'] != null) Chip(label: Text('${a['year']}')),
+                        if (a['hindi'] == true) const Chip(label: Text('Hindi dub')),
+                        for (final g in ((a['genres'] ?? []) as List)) Chip(label: Text('$g')),
+                      ]),
+                    ),
+                    Text('My list', style: serif.copyWith(fontSize: 18, color: p.ink)),
+                    const SizedBox(height: 10),
+                    Row(children: [
+                      for (final s in _statuses)
+                        Expanded(
+                          child: Padding(
+                            padding: const EdgeInsets.only(right: 8),
+                            child: Semantics(
+                              label: s[0] as String,
+                              button: true,
+                              child: GestureDetector(
+                                onTap: () => _setStatus(a, s[0] as String),
+                                child: AnimatedContainer(
+                                  duration: const Duration(milliseconds: 160),
+                                  height: 56,
+                                  decoration: BoxDecoration(
+                                    color: _status == s[0] ? p.btn : p.panel,
+                                    borderRadius: BorderRadius.circular(16),
+                                    border: Border.all(color: _status == s[0] ? p.btn : p.line),
+                                  ),
+                                  child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+                                    Icon(s[1] as IconData, color: _status == s[0] ? p.btnInk : p.ink),
+                                    Text((s[0] as String).split(' ').first, style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, color: _status == s[0] ? p.btnInk : p.muted)),
+                                  ]),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                    ]),
+                    if (desc.isNotEmpty) ...[
+                      const SizedBox(height: 22),
+                      Text('Story', style: serif.copyWith(fontSize: 18, color: p.ink)),
+                      const SizedBox(height: 8),
+                      Text(desc, maxLines: _more ? null : 6, overflow: _more ? TextOverflow.visible : TextOverflow.ellipsis, style: TextStyle(height: 1.6, fontSize: 15.5, color: p.ink2)),
+                      if (desc.length > 300) TextButton(onPressed: () => setState(() => _more = !_more), child: Text(_more ? 'Show less' : 'Read more', style: TextStyle(color: p.ink, fontWeight: FontWeight.w700))),
+                    ],
+                    const SizedBox(height: 18),
+                    Text('Details', style: serif.copyWith(fontSize: 18, color: p.ink)),
+                    const SizedBox(height: 8),
+                    Container(
+                      decoration: BoxDecoration(color: p.panel, borderRadius: BorderRadius.circular(16), border: Border.all(color: p.line)),
+                      child: Column(children: [
+                        for (var i = 0; i < facts.length; i++)
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                            decoration: BoxDecoration(border: i == 0 ? null : Border(top: BorderSide(color: p.line))),
+                            child: Row(children: [
+                              SizedBox(width: 100, child: Text(facts[i][0], style: TextStyle(color: p.muted))),
+                              Expanded(child: Text(facts[i][1], style: TextStyle(color: p.ink, fontWeight: FontWeight.w600))),
+                            ]),
+                          ),
+                      ]),
+                    ),
+                    const SizedBox(height: 24),
+                    Row(children: [
+                      Expanded(child: Text('Reviews', style: serif.copyWith(fontSize: 18, color: p.ink))),
+                      OutlinedButton(onPressed: () => _review(a), child: const Text('Write a review')),
+                    ]),
+                    const SizedBox(height: 10),
+                    if (reviews.isEmpty) Text('No reviews yet. Be the first.', style: TextStyle(color: p.muted)),
+                    for (final r in reviews)
+                      Container(
+                        margin: const EdgeInsets.only(bottom: 10),
+                        padding: const EdgeInsets.all(14),
+                        decoration: BoxDecoration(color: p.panel, borderRadius: BorderRadius.circular(16), border: Border.all(color: p.line)),
+                        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                          Row(children: [
+                            Expanded(child: Text('${r['user']}', style: TextStyle(fontWeight: FontWeight.w800, color: p.ink))),
+                            Text('★ ${r['rating']}/10', style: TextStyle(color: p.gold, fontWeight: FontWeight.w800)),
+                          ]),
+                          const SizedBox(height: 6),
+                          Text('${r['body']}', style: TextStyle(height: 1.5, color: p.ink2)),
+                        ]),
+                      ),
+                    const SizedBox(height: 40),
+                  ]),
+                ),
+              ),
+            ]),
+          );
+        },
+      ),
+    );
+  }
+}
+
+class _ReviewSheet extends StatefulWidget {
+  final int id;
+  final String title;
+  const _ReviewSheet({required this.id, required this.title});
+  @override
+  State<_ReviewSheet> createState() => _ReviewSheetState();
+}
+
+class _ReviewSheetState extends State<_ReviewSheet> {
+  final _body = TextEditingController();
+  double _rating = 8;
+  bool _busy = false;
+
+  @override
+  void dispose() {
+    _body.dispose();
+    super.dispose();
+  }
+
+  Future<void> _send() async {
+    setState(() => _busy = true);
+    try {
+      await Api.send('POST', '/api/v1/anime/${widget.id}/review', {'rating': _rating.round(), 'body': _body.text, 'title': widget.title});
+      if (mounted) Navigator.of(context).pop(true);
+    } catch (e) {
+      if (mounted) {
+        setState(() => _busy = false);
+        toast(context, e.toString());
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: EdgeInsets.fromLTRB(20, 0, 20, MediaQuery.of(context).viewInsets.bottom + 20),
+      child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text('Review ${widget.title}', style: serif.copyWith(fontSize: 20)),
+        const SizedBox(height: 12),
+        Text('Rating: ${_rating.round()}/10', style: const TextStyle(fontWeight: FontWeight.w700)),
+        Slider(value: _rating, min: 1, max: 10, divisions: 9, label: '${_rating.round()}', onChanged: (v) => setState(() => _rating = v)),
+        TextField(controller: _body, minLines: 3, maxLines: 6, maxLength: 2000, decoration: const InputDecoration(hintText: 'What did you think?')),
+        const SizedBox(height: 10),
+        SizedBox(width: double.infinity, child: FilledButton(onPressed: _busy ? null : _send, child: Text(_busy ? 'Posting…' : 'Post review'))),
+      ]),
+    );
+  }
+}
