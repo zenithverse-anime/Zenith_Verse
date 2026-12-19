@@ -26,8 +26,6 @@ flutter:
 
 flutter_launcher_icons:
   android: true
-  ios: true
   image_path: "assets/icon.png"
-  remove_alpha_ios: true
   adaptive_icon_background: "#F3F2EE"
   adaptive_icon_foreground: "assets/icon_fg.png"

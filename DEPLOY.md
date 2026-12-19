@@ -201,4 +201,4 @@ The `mobile/` folder is a Flutter app that uses the website's JSON API (`/api/v1
 news + articles, anime detail, reviews, My List, notifications). To get an APK without a computer:
 GitHub repository > **Actions** > **Build Android app (APK)** > **Run workflow**, then download the **Zenith-Verse-APK** artifact (about 10 minutes).
 Install `app-arm64-v8a-release.apk` on the phone. If the build fails, open the failed step, copy the red error lines and send them to Claude.
-iPhone builds need a Mac + Apple Developer account (US$99/yr). Push notifications while the app is closed need a free Firebase project (not set up).
+The app is Android only. Push notifications while the app is closed need a free Firebase project (not set up).

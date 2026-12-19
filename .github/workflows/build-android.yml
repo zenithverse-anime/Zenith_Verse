@@ -9,6 +9,10 @@ on:
       - "mobile/**"
       - ".github/workflows/build-android.yml"
 
+concurrency:
+  group: apk
+  cancel-in-progress: true
+
 jobs:
   apk:
     runs-on: ubuntu-latest
@@ -29,7 +33,7 @@ jobs:
       - name: Create the Android/iOS project files around the app code
         working-directory: mobile
         run: |
-          flutter create --project-name zenith_verse --org com.zenithverse --platforms=android,ios .
+          flutter create --project-name zenith_verse --org com.zenithverse --platforms=android .
           # the app needs internet access in release builds
           sed -i 's#<application#<uses-permission android:name="android.permission.INTERNET"/>\n    <application#' android/app/src/main/AndroidManifest.xml
           sed -i 's#android:label="[^"]*"#android:label="Zenith Verse"#' android/app/src/main/AndroidManifest.xml
