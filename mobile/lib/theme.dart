@@ -71,9 +71,6 @@ ThemeData buildTheme(Brightness b) {
       secondaryLabelStyle: TextStyle(color: p.btnInk, fontWeight: FontWeight.w600),
       checkmarkColor: p.btnInk,
     ),
-    pageTransitionsTheme: const PageTransitionsTheme(builders: {
-      TargetPlatform.android: ZoomPageTransitionsBuilder(),
-      TargetPlatform.iOS: CupertinoPageTransitionsBuilder(),
-    }),
+    pageTransitionsTheme: const PageTransitionsTheme(builders: {TargetPlatform.android: ZoomPageTransitionsBuilder()}),
   );
 }
