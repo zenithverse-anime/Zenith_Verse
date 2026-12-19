@@ -1,76 +1,81 @@
-# Zenith Verse — Flask / Python starter
+<p align="center">
+  <img src="docs/icon.png" width="128" alt="Zenith Verse black cat logo">
+</p>
 
-## Features
-- **Build 19:** news cards with thumbnails that open full article pages (cover, author, date, related, back link); TV / tablet / landscape layouts and remote-friendly focus; JSON API `/api/v1` and a native Flutter mobile app (`mobile/`) with a GitHub workflow that builds the Android APK.
-- **Build 18:** one new look in Light + Dark mode (follows your phone, switch with the sun/moon button or Menu > Appearance), readable Today's Quote, cat logo/icon, installable app (PWA: manifest, icons, service worker, offline page) ready to wrap as an Android APK.
-- **Build 17:** light "Paper" editorial theme (default): serif headings, welcome/search intro, pill Discover / My list switch, rounded feature card, stats grid and info table on anime pages, anime images keep original colour. Other themes remain in the menu.
-- **Build 16:** the news page is never empty: when outside news sites are blocked it shows stories made from the site data (episodes airing, coming soon, trending).
-- **Build 15:** news also loads from r/animenews (allowed on the free PythonAnywhere plan), each source tried separately, adult stories filtered, owner-only feed status on /news.
-- **Build 14:** black-and-white monochrome theme (default; photos turn colour on hover; the colour themes stay in the menu).
-- **Build 13:** Anime News (headline feed + owner-written posts at /news), icon-only profile/logout in a smaller header, menu panel above the bottom bar, featured poster beside the hero banner.
-- **Build 12:** gold "cinema" theme (default; the 5 colours remain in the menu), floating header, full-width hero slider with info chips, big search bar, real-numbers strip, floating bottom navigation (Home, Anime, Schedule, Community, Menu).
-- **Build 11:** one-row My List status icons, line icons instead of emoji, Instagram/YouTube/Facebook icon buttons, 5 colour themes (Violet, Sakura, Ocean, Ember, Emerald) saved per visitor, human check on watch-link posts, scanner/hacker-tool blocking.
-- **Build 10:** owner-only `zenithverse` account (`create_owner.py`), reserved/look-alike and case-insensitive unique usernames, Isekai genre + Filters panel, icon-only My List, Instagram/YouTube/Facebook links, re-encoded avatars, posting limits, page cache and smaller posters, security.txt.
-- **Build 9 (stability):** the database always closes its connections and retries when busy; the old WAL mode that caused "disk I/O error" on PythonAnywhere is switched back automatically; visitor counting, rate limits and the human check can no longer take a page down; the last good anime data is saved on disk, so the site keeps working after a restart or when the data source is down; friendly pages instead of raw errors; huge/odd URLs return 404; `/healthz` reports database problems.
-- **Build 8:** Hindi page keeps working when the data source is slow (partial results, saved copy, retries), phone zoom fixed, eye icon for passwords, redesigned My List (status tabs, posters, one-tap status buttons, remove).
-- **Build 7:** fixes for phones (Top Rated rows no longer cut off, genre tiles and chips resize and centre text), slide arrows for mouse users, Show/Hide password on login and sign-up, Today's quote, Feedback page (saved + emailed), private traffic stats at `/admin`, faster pages (gzip, caching), and the source database's name is no longer shown anywhere on the site.
-- **Build 6 – every screen:** responsive on phones, tablets, laptops, desktops and TVs (mobile menu, touch-friendly sizes, TV scaling, remote/keyboard focus rings, safe-area notches, reduced-motion).
-- **Build 6 – security:** human check (image code) on sign-up and after failed logins, hidden-field + too-fast bot traps, CSRF protection on every form, login lockout (8 failures / 15 min), sign-up limit (5 / hour / IP), password rules, security headers, HTTPS-only cookies in production. Optional Cloudflare Turnstile: set `TURNSTILE_SITE_KEY` and `TURNSTILE_SECRET`.
-- **Build 6 – extras:** Surprise me (random anime), Share button, back-to-top, SEO tags + sitemap.xml + robots.txt, installable-app manifest and icon, styled 404/429/500 pages.
-- **Seasons:** every anime shows its season (e.g. Fall 2026); a "Browse by season" row and season pages (`/?season=FALL&year=2026`); each anime page lists the other seasons and related shows of its series.
-- **Hindi dub available:** an orange हिन्दी DUB badge on posters, a "Now in Hindi" row, an all-Hindi page (nav: Hindi Dub) and a Hindi entry on the anime page. The list lives in `hindi_dubs.json` (edit it to add or remove titles); community Hindi links also count.
-- **Ads (off until configured):** Google AdSense slots, `ads.txt`, Privacy and About pages. Only licensed streaming services are accepted as watch links.
-- **Ready for free cloud hosting:** see **DEPLOY.md** (PythonAnywhere free plan, domain and ads steps).
-- **New home page** (inspired by a modern anime-portal layout): auto-rotating hero slider with trailer button, AniList + IMDb scores; Trending rail with hover-expand cards; Top Rated "hall of fame" ranking; Currently Airing with live next-episode countdowns (UTC); Upcoming releases; genre tiles with title counts; Studios; latest community reviews. Each section loads independently, so one API hiccup never blanks the page.
-- Every genre tile has its own picture and colour. Opening a genre re-themes the whole site in that genre's colour.
-- "See all" / category / genre / search pages load endlessly as you scroll (or press Load more).
-- Search is a header icon (press `/` anywhere) with live suggestions.
-- Wide home page with categories (Trending, Popular, Top Rated, Airing Now, Upcoming) and genre filters, with paging.
-- Live search suggestions as you type (keyboard: ↑ ↓ Enter Esc); search button is an icon.
-- Posters zoom and show genres when you hover over them.
-- Rating badge (★ x.x/10) on every card. Shows the AniList score by default; shows the real IMDb rating when `OMDB_API_KEY` is set (see below).
-- Adult content (Hentai, Ecchi, adult-flagged titles) is hidden from lists, search, suggestions and detail pages. Edit `BLOCKED_GENRES` / `BLOCKED_TAGS` in app.py to change.
-- Anime detail pages with episode count, status, genres, studio and AniList link.
-- Sign up and log in with just a **username and password** (no email, no verification).
-- **Original / Hindi Dubbed** tabs on every anime page. Original shows AniList's official streaming links plus community links; Hindi Dubbed shows community-submitted links to licensed services (not every anime has an official Hindi dub). Anyone logged in can add a link and choose the audio.
-- Custom profile: username, short bio and uploaded avatar (PNG/JPG/JPEG/WEBP, 3 MB max).
-- Reviews, ratings, comments, personal anime list.
-- Community-submitted streaming-provider links (HTTPS only). These are suggestions, not verified availability.
+<h1 align="center">Zenith Verse</h1>
 
-## Arch Linux setup
+<p align="center"><b>Find stories that stay with you.</b><br>
+An anime discovery website and native Android app: trending and airing anime, Hindi-dub availability,
+anime news, reviews and your own watch list.</p>
+
+<p align="center">
+  <img alt="Website" src="https://img.shields.io/badge/Website-Flask%20%2B%20Python-111111?style=for-the-badge">
+  <img alt="Android app" src="https://img.shields.io/badge/Android%20app-Flutter-111111?style=for-the-badge">
+  <img alt="Light and dark" src="https://img.shields.io/badge/Light%20%2B%20Dark-mode-111111?style=for-the-badge">
+</p>
+
+---
+
+## What you get
+
+| | |
+|---|---|
+| **Website** | Responsive on phones, tablets, laptops and TVs (portrait and landscape). Light and Dark mode. Installable as an app (PWA). |
+| **Android app** | Real native screens and bottom navigation (not a WebView): Home, Anime, News, My List, Profile. |
+| **Anime news** | Cards with thumbnails, each opening a full article page with cover, author, date, related stories and a back link. |
+| **Discover** | Trending, top rated, airing schedule, coming soon, 10+ genres (including Isekai), filters, Hindi-dub tab. |
+| **Your list** | Watching, Plan to Watch, Completed, Dropped. Reviews and ratings. Syncs between website and app. |
+| **Accounts** | Username and password only (no email). Human check on sign-up, profiles, owner badge. |
+| **Safe by design** | Adult content blocked, CSRF protection, rate limits, bot traps, hashed passwords, security headers. |
+
+## Get the Android app
+
+1. Open the **Actions** tab of this repository and choose **Build Android app (APK)**.
+2. Tap **Run workflow** (or open the newest finished run).
+3. Download **Zenith-Verse-APK** from the *Artifacts* section and install `app-arm64-v8a-release.apk`.
+
+Details and build options: [`mobile/README.md`](mobile/README.md).
+
+## Run the website
+
 ```bash
-sudo pacman -S python python-pip
-unzip Zenith_Verse_Python_Build_9.zip
-cd Zenith_Verse
-python -m venv .venv
-source .venv/bin/activate
+python -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
-```
-
-## Secret key
-```bash
 export SECRET_KEY="$(python -c 'import secrets; print(secrets.token_urlsafe(48))')"
+python app.py            # http://127.0.0.1:5000
+python create_owner.py   # creates the owner account
 ```
 
-## Optional: real IMDb ratings
-IMDb has no free public API. Get a free key at https://www.omdbapi.com/apikey.aspx and export it:
-```bash
-export OMDB_API_KEY="your-key"
-```
-Without it, cards show the AniList score on a /10 scale, labelled "AniList".
+Hosting on PythonAnywhere (free plan), updates, environment variables and the APK steps are in [`DEPLOY.md`](DEPLOY.md).
 
-## Run
-```bash
-python app.py
-```
-Open http://127.0.0.1:5000
+## Project layout
 
-## Notes / before public deployment
-This is a development MVP, not ready for an open public launch. Before deployment:
-- Set a strong SECRET_KEY and turn off debug mode.
+```
+app.py            the whole website + JSON API (Flask, SQLite)
+mobile/           native Android app (Flutter) that uses /api/v1
+.github/          workflow that builds the APK in the cloud
+hindi_dubs.json   list of anime with a Hindi dub (edit any time)
+DEPLOY.md         hosting, updates, APK guide
+CHANGELOG.md      what changed in every build
+```
+
+## Optional settings
+
+| Variable | Purpose |
+|---|---|
+| `SECRET_KEY` | Signs sessions and app tokens (set a strong one in production) |
+| `ADMIN_USERS` | Usernames that can open `/admin` |
+| `FEEDBACK_TO`, `SMTP_USER`, `SMTP_PASS` | Feedback form email |
+| `INSTAGRAM_URL`, `YOUTUBE_URL`, `FACEBOOK_URL` | Social icons |
+| `OMDB_API_KEY` | Real IMDb ratings (free key from omdbapi.com) |
+| `ADSENSE_CLIENT`, `ADSENSE_SLOT` | Ads, once you own a domain |
+| `ANDROID_PACKAGE`, `ANDROID_SHA256` | Hides the address bar if you wrap the site as an app |
+
+## Before a public launch
+
+- Use a strong `SECRET_KEY` and turn debug off; serve over HTTPS.
 - Accounts have no email, so a lost password cannot be reset yet.
-- Configure HTTPS, secure cookies and a production WSGI server.
-- Use managed PostgreSQL, backups and persistent object storage for avatars.
-- Add moderation/reporting, spoiler tagging and review/link approval.
-- User-submitted streaming links are unverified. Only link to licensed services; confirm availability by country.
-- AniList API availability and terms/rate limits apply.
+- User-submitted streaming links are unverified: only link to licensed services.
+- Add moderation and backups as the community grows.
+
+<p align="center"><sub>Made with care by the Zenith Verse team.</sub></p>

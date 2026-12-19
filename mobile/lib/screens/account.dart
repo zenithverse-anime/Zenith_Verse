@@ -160,7 +160,7 @@ class AccountScreen extends StatelessWidget {
               ),
             ],
             const SizedBox(height: 22),
-            Center(child: Text('Zenith Verse app 1.0 · data from AniList', style: TextStyle(color: p.muted, fontSize: 12))),
+            Center(child: Text('Zenith Verse app 1.0', style: TextStyle(color: p.muted, fontSize: 12))),
           ]),
         ),
       ),
