@@ -218,6 +218,15 @@ def init_db():
         cols = [r["name"] for r in conn.execute("PRAGMA table_info(watch_links)")]
         if "language" not in cols:
             conn.execute("ALTER TABLE watch_links ADD COLUMN language TEXT NOT NULL DEFAULT 'original'")
+        ucols = [r["name"] for r in conn.execute("PRAGMA table_info(users)")]
+        for col, ddl in (("google_sub", "TEXT"), ("email_verified", "INTEGER NOT NULL DEFAULT 0"),
+                         ("picture_url", "TEXT DEFAULT ''"), ("display_name", "TEXT DEFAULT ''")):
+            if col not in ucols:
+                conn.execute("ALTER TABLE users ADD COLUMN %s %s" % (col, ddl))
+        conn.execute("CREATE TABLE IF NOT EXISTS email_codes (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, "
+                     "purpose TEXT NOT NULL, code_hash TEXT NOT NULL, expires REAL NOT NULL, attempts INTEGER NOT NULL DEFAULT 0, "
+                     "new_email TEXT DEFAULT '')")
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_users_google ON users(google_sub)")
 
 def login_required(fn):
     @wraps(fn)
@@ -2797,7 +2806,7 @@ def logout():
 @app.route("/profile/<username>")
 def profile(username):
     with db() as conn:
-        user=conn.execute("SELECT id,username,bio,avatar,created_at FROM users WHERE username=?",(username,)).fetchone()
+        user=conn.execute("SELECT id,username,bio,avatar,created_at,email,email_verified,picture_url,display_name,google_sub,password_hash FROM users WHERE username=?",(username,)).fetchone()
         if not user: abort(404)
         reviews=conn.execute("SELECT anime_id,anime_title,rating,body,created_at FROM reviews WHERE user_id=? ORDER BY created_at DESC",(user["id"],)).fetchall()
     own=session.get("user_id")==user["id"]
@@ -3068,8 +3077,11 @@ def today_quote():
 # ---- Feedback (saved in the database, and e-mailed to you when SMTP is configured) -------------
 FEEDBACK_KINDS = ["Feedback", "Bug report", "Suggestion", "Hindi dub request", "Other"]
 
-def send_mail_async(subject, body, reply_to=None):
-    to = os.environ.get("FEEDBACK_TO", "").strip() or CONTACT_EMAIL or os.environ.get("SMTP_USER", "").strip()
+def mail_configured():
+    return bool(os.environ.get("SMTP_USER", "").strip() and os.environ.get("SMTP_PASS", "").strip())
+
+def send_mail_async(subject, body, reply_to=None, to_addr=None):
+    to = to_addr or os.environ.get("FEEDBACK_TO", "").strip() or CONTACT_EMAIL or os.environ.get("SMTP_USER", "").strip()
     user, pw = os.environ.get("SMTP_USER", "").strip(), os.environ.get("SMTP_PASS", "").strip()
     if not (to and user and pw):
         return False
@@ -3247,8 +3259,10 @@ def _api_user(required=False):
     h = request.headers.get("Authorization", "")
     if h.startswith("Bearer ") and len(h) < 400:
         try:
-            uid = _api_ser.loads(h[7:], max_age=API_TOKEN_DAYS * 86400)["u"]
-            return safe_db(lambda c: c.execute("SELECT id,username,bio,avatar,created_at FROM users WHERE id=?", (uid,)).fetchone(), None)
+            tok = _api_ser.loads(h[7:], max_age=API_TOKEN_DAYS * 86400)
+            uid, pv = tok["u"], tok["pv"]
+            row = safe_db(lambda c: c.execute("SELECT id,username,bio,avatar,created_at,email,email_verified,picture_url,display_name,google_sub,password_hash FROM users WHERE id=?", (uid,)).fetchone(), None)
+            return row if row and hmac.compare_digest(row["password_hash"][-10:], pv) else None
         except (BadSignature, SignatureExpired, KeyError, TypeError):
             return None
     return None
@@ -3264,11 +3278,21 @@ def api_auth(fn):
     return wrapped
 
 def _api_login_payload(user):
-    return {"ok": True, "token": _api_ser.dumps({"u": user["id"]}), "user": _api_public(user)}
+    return {"ok": True, "token": _api_ser.dumps({"u": user["id"], "pv": user["password_hash"][-10:]}), "user": _api_public(user)}
+
+def _real_email(u):
+    e = (u["email"] or "")
+    return "" if e.endswith("@users.invalid") else e
 
 def _api_public(u):
-    return {"id": u["id"], "username": u["username"], "bio": u["bio"] or "", "joined": (u["created_at"] or "")[:10],
-            "avatar": url_for("static", filename="uploads/" + u["avatar"], _external=True) if u["avatar"] and "/" not in u["avatar"] else ""}
+    av = ""
+    if u["avatar"] and "/" not in u["avatar"]:
+        av = url_for("static", filename="uploads/" + u["avatar"], _external=True)
+    elif u["picture_url"] and u["picture_url"].startswith("https://"):
+        av = u["picture_url"]
+    return {"id": u["id"], "username": u["username"], "displayName": u["display_name"] or u["username"], "bio": u["bio"] or "",
+            "joined": (u["created_at"] or "")[:10], "avatar": av, "email": _real_email(u),
+            "emailVerified": bool(u["email_verified"]), "google": bool(u["google_sub"])}
 
 def _api_body():
     d = request.get_json(silent=True)
@@ -3335,7 +3359,7 @@ def api_register():
     except sqlite3.IntegrityError:
         return _api_err("That username is already taken.", 409)
     rate_hit("signup", ip)
-    user = safe_db(lambda c: c.execute("SELECT id,username,bio,avatar,created_at FROM users WHERE id=?", (uid,)).fetchone(), None)
+    user = safe_db(lambda c: c.execute("SELECT id,username,bio,avatar,created_at,email,email_verified,picture_url,display_name,google_sub,password_hash FROM users WHERE id=?", (uid,)).fetchone(), None)
     return _api_json(_api_login_payload(user), 201)
 
 @app.route("/api/v1/login", methods=["POST"])
@@ -3348,8 +3372,14 @@ def api_login():
     need = rate_count("loginfail_ip", ip, 900) >= 3 or rate_count("loginfail", ukey, 900) >= 3
     if need and not verify_human({"captcha_token": str(d.get("captchaToken", "")), "captcha_answer": str(d.get("captchaAnswer", ""))}):
         return _api_json({"ok": False, "error": "Please complete the human check.", "needCaptcha": True}, 403)
-    user = safe_db(lambda c: c.execute("SELECT * FROM users WHERE lower(username)=lower(?)", (username,)).fetchone(), None)
+    if "@" in username:
+        user = safe_db(lambda c: c.execute("SELECT * FROM users WHERE lower(email)=lower(?)", (username,)).fetchone(), None)
+    else:
+        user = safe_db(lambda c: c.execute("SELECT * FROM users WHERE lower(username)=lower(?)", (username,)).fetchone(), None)
     if user and check_password_hash(user["password_hash"], password):
+        if _real_email(user) and not user["email_verified"] and not user["google_sub"]:
+            _send_code(user, "verify", user["email"])
+            return _api_json({"ok": False, "error": "Please verify your email first. We sent you a new code.", "needVerify": True, "email": user["email"]}, 403)
         return _api_json(_api_login_payload(user))
     rate_hit("loginfail", ukey); rate_hit("loginfail_ip", ip)
     need = rate_count("loginfail", ukey, 900) >= 3
@@ -3363,7 +3393,7 @@ def api_me():
         bio = str(_api_body().get("bio", ""))[:300]
         with db() as c:
             c.execute("UPDATE users SET bio=? WHERE id=?", (bio, u["id"]))
-        u = safe_db(lambda c: c.execute("SELECT id,username,bio,avatar,created_at FROM users WHERE id=?", (u["id"],)).fetchone(), u)
+        u = safe_db(lambda c: c.execute("SELECT id,username,bio,avatar,created_at,email,email_verified,picture_url,display_name,google_sub,password_hash FROM users WHERE id=?", (u["id"],)).fetchone(), u)
     n = safe_db(lambda c: c.execute("SELECT COUNT(*) FROM watchlist WHERE user_id=?", (u["id"],)).fetchone()[0], 0)
     r = safe_db(lambda c: c.execute("SELECT COUNT(*) FROM reviews WHERE user_id=?", (u["id"],)).fetchone()[0], 0)
     return _api_json({"ok": True, "user": _api_public(u), "stats": {"list": n, "reviews": r}})
@@ -3521,6 +3551,279 @@ def api_notifications():
         pass
     items.sort(key=lambda x: x["ts"], reverse=True)
     return _api_json({"ok": True, "items": items[:30]})
+
+# ---- Email accounts (any provider), e-mail codes, Google sign-in ------------------------------------
+EMAIL_RE = re.compile(r"[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)+")
+CODE_TTL, CODE_TRIES = 15 * 60, 5
+
+def clean_email(v):
+    v = str(v or "").strip().lower()
+    if len(v) > 254 or not EMAIL_RE.fullmatch(v) or v.endswith(".invalid") or ".." in v:
+        return None
+    return v
+
+def _code_hash(uid, purpose, code):
+    return hmac.new(app.secret_key.encode() if isinstance(app.secret_key, str) else app.secret_key,
+                    ("%s|%s|%s" % (uid, purpose, code)).encode(), hashlib.sha256).hexdigest()
+
+def _send_code(user, purpose, to_addr):
+    """Creates a fresh 6-digit code (old ones for this purpose are dropped) and e-mails it."""
+    code = "%06d" % secrets.randbelow(1000000)
+    with db() as c:
+        c.execute("DELETE FROM email_codes WHERE user_id=? AND purpose=?", (user["id"], purpose))
+        c.execute("INSERT INTO email_codes(user_id,purpose,code_hash,expires,new_email) VALUES(?,?,?,?,?)",
+                  (user["id"], purpose, _code_hash(user["id"], purpose, code), time.time() + CODE_TTL, to_addr if purpose == "change" else ""))
+    what = {"verify": "confirm your email address", "reset": "reset your password", "change": "confirm your new email address"}[purpose]
+    send_mail_async("Your Zenith Verse code: %s" % code,
+                    "Hi %s,\n\nUse this code to %s on Zenith Verse:\n\n    %s\n\nIt works for 15 minutes. "
+                    "If you did not ask for it, you can ignore this message - nobody can use your account without the code.\n\n- Zenith Verse"
+                    % (user["username"], what, code), to_addr=to_addr)
+    return code
+
+def _check_code(user, purpose, code):
+    """Returns (ok, error, new_email). Wrong guesses are counted; after 5 the code is burned."""
+    code = re.sub(r"\D", "", str(code or ""))[:6]
+    with db() as c:
+        row = c.execute("SELECT * FROM email_codes WHERE user_id=? AND purpose=? ORDER BY id DESC LIMIT 1", (user["id"], purpose)).fetchone()
+        if not row or row["expires"] < time.time():
+            return False, "That code has expired. Ask for a new one.", ""
+        if row["attempts"] >= CODE_TRIES:
+            c.execute("DELETE FROM email_codes WHERE id=?", (row["id"],))
+            return False, "Too many wrong tries. Ask for a new code.", ""
+        if len(code) != 6 or not hmac.compare_digest(row["code_hash"], _code_hash(user["id"], purpose, code)):
+            c.execute("UPDATE email_codes SET attempts=attempts+1 WHERE id=?", (row["id"],))
+            return False, "That code is not right. Check it and try again.", ""
+        c.execute("DELETE FROM email_codes WHERE id=?", (row["id"],))
+        return True, "", row["new_email"]
+
+def _user_by_email(email):
+    return safe_db(lambda c: c.execute("SELECT * FROM users WHERE lower(email)=?", (email,)).fetchone(), None)
+
+def _user_by_id(uid):
+    return safe_db(lambda c: c.execute("SELECT * FROM users WHERE id=?", (uid,)).fetchone(), None)
+
+def _mail_gate():
+    if not mail_configured():
+        return _api_err("Email codes are not available right now. Please use Continue with Google or try later.", 503)
+    return None
+
+@app.route("/api/v1/auth/email/register", methods=["POST"])
+def api_email_register():
+    d = _api_body(); ip = client_ip()
+    g_ = _mail_gate()
+    if g_: return g_
+    username, password = str(d.get("username", "")).strip(), str(d.get("password", ""))
+    email = clean_email(d.get("email"))
+    if rate_count("signup", ip, 3600) >= 5:
+        return _api_err("Too many sign-ups from your network. Try again in an hour.", 429)
+    if not email:
+        return _api_err("Enter a valid email address, like name@example.com.")
+    if not USERNAME_RE.fullmatch(username):
+        return _api_err("Username must be 3–30 characters: letters, numbers, dot, dash or underscore.")
+    if name_reserved(username):
+        return _api_err("That username is reserved. Please choose another one.")
+    pp = password_problem(password, username)
+    if pp:
+        return _api_err(pp)
+    if not verify_human({"captcha_token": str(d.get("captchaToken", "")), "captcha_answer": str(d.get("captchaAnswer", ""))}):
+        return _api_err("Human check failed. Type the characters from the new image.")
+    try:
+        with db() as conn:
+            old = conn.execute("SELECT id,email_verified,google_sub FROM users WHERE lower(email)=?", (email,)).fetchone()
+            if old and (old["email_verified"] or old["google_sub"]):
+                return _api_err("That email already has an account. Log in, or use Forgot password.", 409)
+            if old:                                              # never verified: nobody owns it yet, safe to replace
+                conn.execute("DELETE FROM email_codes WHERE user_id=?", (old["id"],))
+                conn.execute("DELETE FROM users WHERE id=?", (old["id"],))
+            if conn.execute("SELECT 1 FROM users WHERE lower(username)=lower(?)", (username,)).fetchone():
+                return _api_err("That username is already taken.", 409)
+            cur = conn.execute("INSERT INTO users(username,email,password_hash,is_verified,email_verified) VALUES(?,?,?,1,0)",
+                               (username, email, generate_password_hash(password)))
+            uid = cur.lastrowid
+    except sqlite3.IntegrityError:
+        return _api_err("That username or email is already taken.", 409)
+    rate_hit("signup", ip)
+    _send_code(_user_by_id(uid), "verify", email)
+    return _api_json({"ok": True, "needVerify": True, "email": email}, 201)
+
+@app.route("/api/v1/auth/email/resend", methods=["POST"])
+def api_email_resend():
+    d = _api_body(); ip = client_ip()
+    g_ = _mail_gate()
+    if g_: return g_
+    email = clean_email(d.get("email"))
+    if rate_count("mailsend_ip", ip, 3600) >= 12 or (email and rate_count("mailsend", email, 3600) >= 5):
+        return _api_err("Too many emails requested. Please wait a while and try again.", 429)
+    rate_hit("mailsend_ip", ip)
+    if email:
+        rate_hit("mailsend", email)
+        u = _user_by_email(email)
+        if u and not u["email_verified"] and not u["google_sub"]:
+            _send_code(u, "verify", email)
+    return _api_json({"ok": True, "message": "If that email is waiting for verification, a new code is on its way."})
+
+@app.route("/api/v1/auth/email/verify", methods=["POST"])
+def api_email_verify():
+    d = _api_body(); ip = client_ip()
+    email = clean_email(d.get("email"))
+    if rate_count("codefail_ip", ip, 900) >= 20:
+        return _api_err("Too many tries. Please wait 15 minutes.", 429)
+    u = _user_by_email(email) if email else None
+    if not u:
+        rate_hit("codefail_ip", ip)
+        return _api_err("That code is not right. Check it and try again.", 400)
+    ok, err, _ = _check_code(u, "verify", d.get("code"))
+    if not ok:
+        rate_hit("codefail_ip", ip)
+        return _api_err(err, 400)
+    with db() as c:
+        c.execute("UPDATE users SET email_verified=1 WHERE id=?", (u["id"],))
+    return _api_json(_api_login_payload(_user_by_id(u["id"])))
+
+@app.route("/api/v1/auth/password/forgot", methods=["POST"])
+def api_password_forgot():
+    d = _api_body(); ip = client_ip()
+    g_ = _mail_gate()
+    if g_: return g_
+    email = clean_email(d.get("email"))
+    if not email:
+        return _api_err("Enter the email address of your account.")
+    if rate_count("mailsend_ip", ip, 3600) >= 12 or rate_count("mailsend", email, 3600) >= 5:
+        return _api_err("Too many emails requested. Please wait a while and try again.", 429)
+    rate_hit("mailsend_ip", ip); rate_hit("mailsend", email)
+    u = _user_by_email(email)
+    if u and (u["email_verified"] or u["google_sub"]):
+        _send_code(u, "reset", email)
+    return _api_json({"ok": True, "message": "If that email has an account, a reset code is on its way."})
+
+@app.route("/api/v1/auth/password/reset", methods=["POST"])
+def api_password_reset():
+    d = _api_body(); ip = client_ip()
+    email = clean_email(d.get("email")); password = str(d.get("password", ""))
+    if rate_count("codefail_ip", ip, 900) >= 20:
+        return _api_err("Too many tries. Please wait 15 minutes.", 429)
+    u = _user_by_email(email) if email else None
+    if not u:
+        rate_hit("codefail_ip", ip)
+        return _api_err("That code is not right. Check it and try again.", 400)
+    pp = password_problem(password, u["username"])
+    if pp:
+        return _api_err(pp)
+    ok, err, _ = _check_code(u, "reset", d.get("code"))
+    if not ok:
+        rate_hit("codefail_ip", ip)
+        return _api_err(err, 400)
+    with db() as c:
+        c.execute("UPDATE users SET password_hash=?, email_verified=1 WHERE id=?", (generate_password_hash(password), u["id"]))
+    return _api_json({"ok": True, "message": "Password changed. You can log in now."})
+
+@app.route("/api/v1/me/email", methods=["POST"])
+@api_auth
+def api_change_email():
+    u = request.api_user; d = _api_body()
+    g_ = _mail_gate()
+    if g_: return g_
+    new = clean_email(d.get("email"))
+    if not new:
+        return _api_err("Enter a valid email address, like name@example.com.")
+    if rate_count("mailsend_user", str(u["id"]), 3600) >= 5:
+        return _api_err("Too many emails requested. Please wait a while and try again.", 429)
+    if not check_password_hash(u["password_hash"], str(d.get("password", ""))[:200]):
+        rate_hit("mailsend_user", str(u["id"]))
+        return _api_err("Password is not right. Signed in with Google? Use Forgot password once to set one first.", 403)
+    other = _user_by_email(new)
+    if other and other["id"] != u["id"]:
+        return _api_err("That email is used by another account.", 409)
+    rate_hit("mailsend_user", str(u["id"]))
+    _send_code(u, "change", new)
+    return _api_json({"ok": True, "email": new})
+
+@app.route("/api/v1/me/email/confirm", methods=["POST"])
+@api_auth
+def api_change_email_confirm():
+    u = request.api_user; d = _api_body()
+    if rate_count("codefail_user", str(u["id"]), 900) >= 10:
+        return _api_err("Too many tries. Please wait 15 minutes.", 429)
+    ok, err, new = _check_code(u, "change", d.get("code"))
+    if not ok:
+        rate_hit("codefail_user", str(u["id"]))
+        return _api_err(err, 400)
+    try:
+        with db() as c:
+            c.execute("UPDATE users SET email=?, email_verified=1 WHERE id=?", (new, u["id"]))
+    except sqlite3.IntegrityError:
+        return _api_err("That email is used by another account.", 409)
+    return _api_json({"ok": True, "user": _api_public(_user_by_id(u["id"]))})
+
+def google_verify(id_token):
+    """Checks a Google ID token with Google itself. Returns its claims, or None when it is not valid for this app."""
+    ids = [x.strip() for x in os.environ.get("GOOGLE_CLIENT_ID", "").split(",") if x.strip()]
+    if not ids or not id_token or len(id_token) > 4096:
+        return None
+    for url in ("https://oauth2.googleapis.com/tokeninfo", "https://www.googleapis.com/oauth2/v3/tokeninfo"):
+        try:
+            r = requests.get(url, params={"id_token": id_token}, timeout=8)
+        except Exception:
+            continue
+        if r.status_code != 200:
+            return None
+        c = r.json()
+        if (c.get("aud") in ids and c.get("iss") in ("accounts.google.com", "https://accounts.google.com")
+                and str(c.get("email_verified")).lower() == "true" and c.get("sub") and c.get("email")
+                and float(c.get("exp", 0)) > time.time()):
+            return c
+        return None
+    raise RuntimeError("google unreachable")
+
+def _unique_username(email, name):
+    base = re.sub(r"[^A-Za-z0-9_.-]", "", (email.split("@")[0] or name or "user"))[:22] or "user"
+    if len(base) < 3: base = (base + "user")[:8]
+    for i in range(60):
+        cand = base if i == 0 else "%s%d" % (base, secrets.randbelow(9000) + 1000)
+        if USERNAME_RE.fullmatch(cand) and not name_reserved(cand) and not safe_db(
+                lambda c: c.execute("SELECT 1 FROM users WHERE lower(username)=lower(?)", (cand,)).fetchone(), None):
+            return cand
+    return "viewer%d" % secrets.randbelow(10**8)
+
+@app.route("/api/v1/auth/google", methods=["POST"])
+def api_google():
+    d = _api_body(); ip = client_ip()
+    if not os.environ.get("GOOGLE_CLIENT_ID", "").strip():
+        return _api_err("Google sign-in is not set up on the website yet.", 503)
+    if rate_count("google_ip", ip, 900) >= 30:
+        return _api_err("Too many tries. Please wait 15 minutes.", 429)
+    rate_hit("google_ip", ip)
+    try:
+        c = google_verify(str(d.get("idToken", "")))
+    except Exception:
+        return _api_err("Google could not be reached from the server. Please try again.", 503)
+    if not c:
+        return _api_err("Google sign-in could not be verified. Please try again.", 401)
+    sub, email = str(c["sub"]), clean_email(c["email"])
+    name, pic = str(c.get("name") or "")[:60], str(c.get("picture") or "")
+    pic = pic if pic.startswith("https://") and len(pic) < 400 else ""
+    if not email:
+        return _api_err("Your Google account has no usable email.", 400)
+    with db() as conn:
+        u = conn.execute("SELECT * FROM users WHERE google_sub=?", (sub,)).fetchone()
+        if not u:
+            u = conn.execute("SELECT * FROM users WHERE lower(email)=?", (email,)).fetchone()
+            if u:
+                # same email, another sign-in method: link, never create a duplicate. If that email account was
+                # never verified, whoever registered it did not prove ownership - lock out their password.
+                if not u["email_verified"]:
+                    conn.execute("UPDATE users SET password_hash=? WHERE id=?", (generate_password_hash(secrets.token_urlsafe(32)), u["id"]))
+                conn.execute("UPDATE users SET google_sub=?, email_verified=1, display_name=CASE WHEN display_name='' THEN ? ELSE display_name END, "
+                             "picture_url=? WHERE id=?", (sub, name, pic, u["id"]))
+            else:
+                uname = _unique_username(email, name)
+                conn.execute("INSERT INTO users(username,email,password_hash,is_verified,email_verified,google_sub,display_name,picture_url) "
+                             "VALUES(?,?,?,1,1,?,?,?)", (uname, email, generate_password_hash(secrets.token_urlsafe(32)), sub, name, pic))
+        else:
+            conn.execute("UPDATE users SET display_name=?, picture_url=? WHERE id=?", (name or u["display_name"], pic, u["id"]))
+    u = safe_db(lambda c: c.execute("SELECT * FROM users WHERE google_sub=?", (sub,)).fetchone(), None)
+    return _api_json(_api_login_payload(u))
+
 
 @app.route("/api/v1/<path:_rest>", methods=["GET", "POST", "DELETE"])
 def api_not_found(_rest):

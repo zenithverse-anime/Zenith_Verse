@@ -202,3 +202,11 @@ news + articles, anime detail, reviews, My List, notifications). To get an APK w
 GitHub repository > **Actions** > **Build Android app (APK)** > **Run workflow**, then download the **Zenith-Verse-APK** artifact (about 10 minutes).
 Install `app-arm64-v8a-release.apk` on the phone. If the build fails, open the failed step, copy the red error lines and send them to Claude.
 The app is Android only. Push notifications while the app is closed need a free Firebase project (not set up).
+
+
+## Build 21 - Google + email accounts in the app
+* New API: `/api/v1/auth/google`, `/auth/email/register|verify|resend`, `/auth/password/forgot|reset`, `/me/email` (+`/confirm`). Login accepts email or username.
+* New database columns are added automatically on first start (nothing to run).
+* Needs: `GOOGLE_CLIENT_ID` (Web client ID) for Google, and the existing `SMTP_USER` / `SMTP_PASS` for email codes. See `GOOGLE_SETUP.md`.
+* Changing a password logs out the app everywhere (tokens are tied to the password).
+* The website keeps username + password sign-up exactly as before.

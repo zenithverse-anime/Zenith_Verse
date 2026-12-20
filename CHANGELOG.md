@@ -1,3 +1,9 @@
+## Build 21
+- App: Continue with Google, email sign-up with 6-digit verification, forgot/reset password, change email, show-password toggle, secure token storage (Android Keystore), switch account.
+- App: home banner shows the poster whole instead of a zoomed crop; cat logo everywhere.
+- App: Android 8.0+ (API 26), universal APK + per-CPU APKs, fixed signing key.
+- Server: account linking by email (no duplicates), OTP codes hashed, 15 min expiry, 5 tries, rate limits.
+
 # Changelog
 
 Build notes, newest first (copied from the old README).

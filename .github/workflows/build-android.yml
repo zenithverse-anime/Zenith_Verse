@@ -30,13 +30,29 @@ jobs:
           channel: stable
           cache: true
 
-      - name: Create the Android/iOS project files around the app code
+      - name: Create the Android project files around the app code
         working-directory: mobile
         run: |
           flutter create --project-name zenith_verse --org com.zenithverse --platforms=android .
           # the app needs internet access in release builds
           sed -i 's#<application#<uses-permission android:name="android.permission.INTERNET"/>\n    <application#' android/app/src/main/AndroidManifest.xml
           sed -i 's#android:label="[^"]*"#android:label="Zenith Verse"#' android/app/src/main/AndroidManifest.xml
+          # Android 8.0 (API 26) and newer; also needed by the secure token storage
+          for f in android/app/build.gradle android/app/build.gradle.kts; do
+            [ -f "$f" ] && sed -i 's#flutter\.minSdkVersion#26#g' "$f" || true
+          done
+          grep -n "minSdk" android/app/build.gradle* || true
+
+      - name: Use the fixed Zenith Verse signing key
+        working-directory: mobile
+        run: |
+          # Same key on every build = same SHA-1, which Google Sign-In needs. (Sideload key, not for the Play Store.)
+          mkdir -p ~/.android
+          cp signing/zenithverse.keystore ~/.android/debug.keystore
+          echo "### Signing certificate (put this SHA-1 in Google Cloud > Android client)" >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+          keytool -list -v -keystore ~/.android/debug.keystore -storepass android | grep -E "SHA1|SHA256" >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
 
       - name: Install packages and make the app icon
         working-directory: mobile
@@ -50,10 +66,18 @@ jobs:
 
       - name: Build the APK
         working-directory: mobile
-        run: flutter build apk --release --split-per-abi
+        env:
+          GOOGLE_WEB_CLIENT_ID: ${{ vars.GOOGLE_WEB_CLIENT_ID }}
+        run: |
+          # one APK that runs on every phone (32-bit and 64-bit), plus smaller per-CPU files
+          flutter build apk --release --dart-define=GOOGLE_WEB_CLIENT_ID="$GOOGLE_WEB_CLIENT_ID"
+          cp build/app/outputs/flutter-apk/app-release.apk build/app/outputs/flutter-apk/Zenith-Verse-universal.apk
+          flutter build apk --release --split-per-abi --dart-define=GOOGLE_WEB_CLIENT_ID="$GOOGLE_WEB_CLIENT_ID"
 
       - uses: actions/upload-artifact@v4
         with:
           name: Zenith-Verse-APK
-          path: mobile/build/app/outputs/flutter-apk/*.apk
+          path: |
+            mobile/build/app/outputs/flutter-apk/Zenith-Verse-universal.apk
+            mobile/build/app/outputs/flutter-apk/app-*-release.apk
           retention-days: 30

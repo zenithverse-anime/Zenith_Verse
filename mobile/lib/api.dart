@@ -1,8 +1,12 @@
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:google_sign_in/google_sign_in.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
+
+import 'config.dart';
 
 class ApiError implements Exception {
   final String message;
@@ -19,6 +23,10 @@ class Api {
   static const base = String.fromEnvironment('API_BASE', defaultValue: 'https://zenithverse.pythonanywhere.com');
 
   static late SharedPreferences prefs;
+  // The login token lives in the Android Keystore (encrypted), never in plain preferences.
+  static const _vault = FlutterSecureStorage(aOptions: AndroidOptions(encryptedSharedPreferences: true));
+  static GoogleSignIn? _google;
+  static GoogleSignIn get google => _google ??= GoogleSignIn(scopes: const ['email', 'profile'], serverClientId: googleWebClientId.isEmpty ? null : googleWebClientId);
   static String? token;
   static Map<String, dynamic>? user;
 
@@ -31,7 +39,17 @@ class Api {
 
   static Future<void> init() async {
     prefs = await SharedPreferences.getInstance();
-    token = prefs.getString('token');
+    try {
+      token = await _vault.read(key: 'token');
+      final old = prefs.getString('token'); // earlier builds kept it in plain preferences: move it
+      if (token == null && old != null) {
+        token = old;
+        await _vault.write(key: 'token', value: old);
+      }
+      if (old != null) await prefs.remove('token');
+    } catch (_) {
+      token = null; // keystore unreadable on this phone: ask the person to log in again
+    }
     final u = prefs.getString('user');
     if (u != null) {
       try {
@@ -73,7 +91,7 @@ class Api {
     } catch (_) {
       throw ApiError(
           r.statusCode == 404
-              ? 'The website has not been updated for the app yet (needs Build 19). Update the website, then tap Try again.'
+              ? 'The website has not been updated for the app yet (needs Build 21). Update the website, then tap Try again.'
               : 'The server sent an unexpected answer (code ${r.statusCode}). Please try again.',
           r.statusCode);
     }
@@ -138,7 +156,9 @@ class Api {
   static Future<void> _startSession(Map<String, dynamic> d) async {
     token = d['token'] as String;
     user = (d['user'] as Map).cast<String, dynamic>();
-    await prefs.setString('token', token!);
+    try {
+      await _vault.write(key: 'token', value: token);
+    } catch (_) {}
     await prefs.setString('user', jsonEncode(user));
     authChanged.value++;
     listChanged.value++;
@@ -160,11 +180,59 @@ class Api {
     await _startSession(d);
   }
 
+  static Future<void> loginWithGoogle() async {
+    if (googleWebClientId.isEmpty) {
+      throw ApiError('Google sign-in is not set up in this build yet. Use email or username to log in.');
+    }
+    GoogleSignInAccount? acc;
+    try {
+      await google.signOut(); // always show the account chooser (this is also how account switching works)
+      acc = await google.signIn();
+    } catch (e) {
+      throw ApiError('Google sign-in could not start. Check your connection and that Google Play services are up to date.');
+    }
+    if (acc == null) throw ApiError('Sign-in cancelled.');
+    final auth = await acc.authentication;
+    final idToken = auth.idToken;
+    if (idToken == null) throw ApiError('Google did not return a sign-in token. Please try again.');
+    final d = await send('POST', '/api/v1/auth/google', {'idToken': idToken});
+    await _startSession(d);
+  }
+
+  /// Creates an email account; the server then e-mails a 6-digit code.
+  static Future<void> emailRegister(String username, String email, String password, String captchaToken, String captchaAnswer) async {
+    await send('POST', '/api/v1/auth/email/register',
+        {'username': username, 'email': email, 'password': password, 'captchaToken': captchaToken, 'captchaAnswer': captchaAnswer});
+  }
+
+  static Future<void> verifyEmail(String email, String code) async {
+    final d = await send('POST', '/api/v1/auth/email/verify', {'email': email, 'code': code});
+    await _startSession(d);
+  }
+
+  static Future<void> resendCode(String email) => send('POST', '/api/v1/auth/email/resend', {'email': email});
+  static Future<void> forgotPassword(String email) => send('POST', '/api/v1/auth/password/forgot', {'email': email});
+  static Future<void> resetPassword(String email, String code, String password) =>
+      send('POST', '/api/v1/auth/password/reset', {'email': email, 'code': code, 'password': password});
+  static Future<void> requestEmailChange(String email, String password) => send('POST', '/api/v1/me/email', {'email': email, 'password': password});
+
+  static Future<void> confirmEmailChange(String code) async {
+    final d = await send('POST', '/api/v1/me/email/confirm', {'code': code});
+    user = (d['user'] as Map).cast<String, dynamic>();
+    await prefs.setString('user', jsonEncode(user));
+    authChanged.value++;
+  }
+
   static Future<void> logout() async {
     token = null;
     user = null;
-    await prefs.remove('token');
+    try {
+      await _vault.delete(key: 'token');
+    } catch (_) {}
     await prefs.remove('user');
+    try {
+      if (_google != null) await _google!.signOut();
+    } catch (_) {}
     unread.value = 0;
     authChanged.value++;
     listChanged.value++;
