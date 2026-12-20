@@ -3660,7 +3660,7 @@ def api_notifications():
     items.sort(key=lambda x: x["ts"], reverse=True)
     return _api_json({"ok": True, "items": items[:30]})
 
-# ---- Email accounts (any provider), e-mail codes, Google sign-in ------------------------------------
+# ---- Email accounts (any provider) and e-mail codes ------------------------------------
 EMAIL_RE = re.compile(r"[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)+")
 CODE_TTL, CODE_TRIES = 15 * 60, 5
 
@@ -3712,7 +3712,7 @@ def _user_by_id(uid):
 
 def _mail_gate():
     if not mail_configured():
-        return _api_err("Email codes are not available right now. Please use Continue with Google or try later.", 503)
+        return _api_err("Email codes are not available right now. Please try again later.", 503)
     return None
 
 @app.route("/api/v1/auth/email/register", methods=["POST"])
@@ -3838,7 +3838,7 @@ def api_change_email():
         return _api_err("Too many emails requested. Please wait a while and try again.", 429)
     if not check_password_hash(u["password_hash"], str(d.get("password", ""))[:200]):
         rate_hit("mailsend_user", str(u["id"]))
-        return _api_err("Password is not right. Signed in with Google? Use Forgot password once to set one first.", 403)
+        return _api_err("Password is not right.", 403)
     other = _user_by_email(new)
     if other and other["id"] != u["id"]:
         return _api_err("That email is used by another account.", 409)
@@ -3863,26 +3863,6 @@ def api_change_email_confirm():
         return _api_err("That email is used by another account.", 409)
     return _api_json({"ok": True, "user": _api_public(_user_by_id(u["id"]))})
 
-def google_verify(id_token):
-    """Checks a Google ID token with Google itself. Returns its claims, or None when it is not valid for this app."""
-    ids = [x.strip() for x in os.environ.get("GOOGLE_CLIENT_ID", "").split(",") if x.strip()]
-    if not ids or not id_token or len(id_token) > 4096:
-        return None
-    for url in ("https://oauth2.googleapis.com/tokeninfo", "https://www.googleapis.com/oauth2/v3/tokeninfo"):
-        try:
-            r = requests.get(url, params={"id_token": id_token}, timeout=8)
-        except Exception:
-            continue
-        if r.status_code != 200:
-            return None
-        c = r.json()
-        if (c.get("aud") in ids and c.get("iss") in ("accounts.google.com", "https://accounts.google.com")
-                and str(c.get("email_verified")).lower() == "true" and c.get("sub") and c.get("email")
-                and float(c.get("exp", 0)) > time.time()):
-            return c
-        return None
-    raise RuntimeError("google unreachable")
-
 def _unique_username(email, name):
     base = re.sub(r"[^A-Za-z0-9_.-]", "", (email.split("@")[0] or name or "user"))[:22] or "user"
     if len(base) < 3: base = (base + "user")[:8]
@@ -3892,46 +3872,6 @@ def _unique_username(email, name):
                 lambda c: c.execute("SELECT 1 FROM users WHERE lower(username)=lower(?)", (cand,)).fetchone(), None):
             return cand
     return "viewer%d" % secrets.randbelow(10**8)
-
-@app.route("/api/v1/auth/google", methods=["POST"])
-def api_google():
-    d = _api_body(); ip = client_ip()
-    if not os.environ.get("GOOGLE_CLIENT_ID", "").strip():
-        return _api_err("Google sign-in is not set up on the website yet.", 503)
-    if rate_count("google_ip", ip, 900) >= 30:
-        return _api_err("Too many tries. Please wait 15 minutes.", 429)
-    rate_hit("google_ip", ip)
-    try:
-        c = google_verify(str(d.get("idToken", "")))
-    except Exception:
-        return _api_err("Google could not be reached from the server. Please try again.", 503)
-    if not c:
-        return _api_err("Google sign-in could not be verified. Please try again.", 401)
-    sub, email = str(c["sub"]), clean_email(c["email"])
-    name, pic = str(c.get("name") or "")[:60], str(c.get("picture") or "")
-    pic = pic if pic.startswith("https://") and len(pic) < 400 else ""
-    if not email:
-        return _api_err("Your Google account has no usable email.", 400)
-    with db() as conn:
-        u = conn.execute("SELECT * FROM users WHERE google_sub=?", (sub,)).fetchone()
-        if not u:
-            u = conn.execute("SELECT * FROM users WHERE lower(email)=?", (email,)).fetchone()
-            if u:
-                # same email, another sign-in method: link, never create a duplicate. If that email account was
-                # never verified, whoever registered it did not prove ownership - lock out their password.
-                if not u["email_verified"]:
-                    conn.execute("UPDATE users SET password_hash=? WHERE id=?", (generate_password_hash(secrets.token_urlsafe(32)), u["id"]))
-                conn.execute("UPDATE users SET google_sub=?, email_verified=1, display_name=CASE WHEN display_name='' THEN ? ELSE display_name END, "
-                             "picture_url=? WHERE id=?", (sub, name, pic, u["id"]))
-            else:
-                uname = _unique_username(email, name)
-                conn.execute("INSERT INTO users(username,email,password_hash,is_verified,email_verified,google_sub,display_name,picture_url) "
-                             "VALUES(?,?,?,1,1,?,?,?)", (uname, email, generate_password_hash(secrets.token_urlsafe(32)), sub, name, pic))
-        else:
-            conn.execute("UPDATE users SET display_name=?, picture_url=? WHERE id=?", (name or u["display_name"], pic, u["id"]))
-    u = safe_db(lambda c: c.execute("SELECT * FROM users WHERE google_sub=?", (sub,)).fetchone(), None)
-    return _api_json(_api_login_payload(u))
-
 
 @app.route("/api/v1/me/profile", methods=["POST"])
 @api_auth

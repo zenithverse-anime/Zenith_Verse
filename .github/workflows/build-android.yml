@@ -49,10 +49,10 @@ jobs:
       - name: Use the fixed Zenith Verse signing key
         working-directory: mobile
         run: |
-          # Same key on every build = same SHA-1, which Google Sign-In needs. (Sideload key, not for the Play Store.)
+          # Same key on every build = same SHA-1, so app updates install over each other. (Sideload key, not for the Play Store.)
           mkdir -p ~/.android
           cp signing/zenithverse.keystore ~/.android/debug.keystore
-          echo "### Signing certificate (put this SHA-1 in Google Cloud > Android client)" >> "$GITHUB_STEP_SUMMARY"
+          echo "### Signing certificate" >> "$GITHUB_STEP_SUMMARY"
           echo '```' >> "$GITHUB_STEP_SUMMARY"
           keytool -list -v -keystore ~/.android/debug.keystore -storepass android | grep -E "SHA1|SHA256" >> "$GITHUB_STEP_SUMMARY"
           echo '```' >> "$GITHUB_STEP_SUMMARY"
@@ -80,13 +80,11 @@ jobs:
 
       - name: Build the APK
         working-directory: mobile
-        env:
-          GOOGLE_WEB_CLIENT_ID: ${{ vars.GOOGLE_WEB_CLIENT_ID }}
         run: |
           # one APK that runs on every phone (32-bit and 64-bit), plus smaller per-CPU files
-          flutter build apk --release --dart-define=GOOGLE_WEB_CLIENT_ID="$GOOGLE_WEB_CLIENT_ID"
+          flutter build apk --release
           cp build/app/outputs/flutter-apk/app-release.apk build/app/outputs/flutter-apk/Zenith-Verse-universal.apk
-          flutter build apk --release --split-per-abi --dart-define=GOOGLE_WEB_CLIENT_ID="$GOOGLE_WEB_CLIENT_ID"
+          flutter build apk --release --split-per-abi
 
       - uses: actions/upload-artifact@v4
         with:
@@ -115,7 +113,7 @@ jobs:
 
           Smaller files for advanced users: \`arm64-v8a\` (most phones since 2017), \`armeabi-v7a\` (older 32-bit phones), \`x86_64\` (emulators/Chromebooks).
 
-          **What's in this version**: Google and email sign-in, profile editing with picture, Instagram and YouTube links, Anime and Movies tabs, news with Jump Festa topic, official trailers and watch links, light and dark mode.
+          **What's in this version**: Email sign-in, profile editing with picture, Instagram and YouTube links, Anime and Movies tabs, news with Jump Festa topic, official trailers and watch links, light and dark mode.
 
           Updates install over the old version (same signing key). Source code: this repository.
           NOTES

@@ -2,11 +2,9 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
-import 'package:google_sign_in/google_sign_in.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
-import 'config.dart';
 
 class ApiError implements Exception {
   final String message;
@@ -25,8 +23,6 @@ class Api {
   static late SharedPreferences prefs;
   // The login token lives in the Android Keystore (encrypted), never in plain preferences.
   static const _vault = FlutterSecureStorage(aOptions: AndroidOptions(encryptedSharedPreferences: true));
-  static GoogleSignIn? _google;
-  static GoogleSignIn get google => _google ??= GoogleSignIn(scopes: const ['email', 'profile'], serverClientId: googleWebClientId.isEmpty ? null : googleWebClientId);
   static String? token;
   static Map<String, dynamic>? user;
 
@@ -197,24 +193,6 @@ class Api {
     await _startSession(d);
   }
 
-  static Future<void> loginWithGoogle() async {
-    if (googleWebClientId.isEmpty) {
-      throw ApiError('Google sign-in is not set up in this build yet. Use email or username to log in.');
-    }
-    GoogleSignInAccount? acc;
-    try {
-      await google.signOut(); // always show the account chooser (this is also how account switching works)
-      acc = await google.signIn();
-    } catch (e) {
-      throw ApiError('Google sign-in could not start. Check your connection and that Google Play services are up to date.');
-    }
-    if (acc == null) throw ApiError('Sign-in cancelled.');
-    final auth = await acc.authentication;
-    final idToken = auth.idToken;
-    if (idToken == null) throw ApiError('Google did not return a sign-in token. Please try again.');
-    final d = await send('POST', '/api/v1/auth/google', {'idToken': idToken});
-    await _startSession(d);
-  }
 
   /// Creates an email account; the server then e-mails a 6-digit code.
   static Future<void> emailRegister(String username, String email, String password, String captchaToken, String captchaAnswer) async {
@@ -275,9 +253,6 @@ class Api {
       await _vault.delete(key: 'token');
     } catch (_) {}
     await prefs.remove('user');
-    try {
-      if (_google != null) await _google!.signOut();
-    } catch (_) {}
     unread.value = 0;
     authChanged.value++;
     listChanged.value++;

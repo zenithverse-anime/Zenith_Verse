@@ -1,6 +1,9 @@
 ## Build 26
 - Colours now follow the BitChord reference (true black/white, iOS-style greys, red accent #FA2D48 available) on the website and the app.
 
+## Build 28
+- Google sign-in removed everywhere (server endpoint, app button and package, setup guide). Sign-in is username/email + password, with 6-digit email verification codes.
+
 ## Build 27
 - Icon-only bottom navigation (Home, Anime, Movies, News, My list, Profile); Frost/glass removed; original Paper theme restored on site and app.
 - Profile editor: username, bio and picture for every member. Display name, location and Instagram/YouTube links are **owner-only**, enforced on the server (`is_owner_row`), not just hidden in the UI.

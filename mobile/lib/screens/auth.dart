@@ -14,74 +14,6 @@ Future<bool?> openAuth(BuildContext context) => Navigator.of(context).push<bool>
 
 final _emailRe = RegExp(r"^[^@\s]+@[^@\s]+\.[^@\s]+$");
 
-/// Four-colour Google "G" mark drawn in code (no image file needed).
-class GoogleG extends StatelessWidget {
-  final double size;
-  const GoogleG({super.key, this.size = 22});
-  @override
-  Widget build(BuildContext context) => CustomPaint(size: Size(size, size), painter: _GPainter());
-}
-
-class _GPainter extends CustomPainter {
-  @override
-  void paint(Canvas canvas, Size s) {
-    final w = s.width * 0.2;
-    final r = (s.width - w) / 2;
-    final c = Offset(s.width / 2, s.height / 2);
-    final rect = Rect.fromCircle(center: c, radius: r);
-    double rad(double deg) => deg * math.pi / 180;
-    void arc(Color col, double from, double to) {
-      final p = Paint()
-        ..color = col
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = w
-        ..isAntiAlias = true;
-      canvas.drawArc(rect, rad(from), rad(to - from), false, p);
-    }
-
-    arc(const Color(0xFFEA4335), 215, 318);
-    arc(const Color(0xFFFBBC05), 135, 215);
-    arc(const Color(0xFF34A853), 45, 135);
-    arc(const Color(0xFF4285F4), -2, 45);
-    final bar = Paint()..color = const Color(0xFF4285F4);
-    canvas.drawRect(Rect.fromLTRB(c.dx - 0.5, c.dy - w / 2, c.dx + r + w / 2, c.dy + w / 2), bar);
-  }
-
-  @override
-  bool shouldRepaint(covariant CustomPainter old) => false;
-}
-
-class GoogleButton extends StatelessWidget {
-  final VoidCallback? onPressed;
-  final bool busy;
-  const GoogleButton({super.key, required this.onPressed, this.busy = false});
-  @override
-  Widget build(BuildContext context) {
-    final dark = Theme.of(context).brightness == Brightness.dark;
-    final bg = dark ? const Color(0xFF131314) : Colors.white;
-    final fg = dark ? const Color(0xFFE3E3E3) : const Color(0xFF1F1F1F);
-    return SizedBox(
-      height: 52,
-      child: OutlinedButton(
-        onPressed: onPressed,
-        style: OutlinedButton.styleFrom(
-          backgroundColor: bg,
-          foregroundColor: fg,
-          side: BorderSide(color: dark ? const Color(0xFF8E918F) : const Color(0xFF747775)),
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(26)),
-        ),
-        child: busy
-            ? SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2.4, color: fg))
-            : Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-                const GoogleG(size: 22),
-                const SizedBox(width: 12),
-                Text('Continue with Google', style: TextStyle(color: fg, fontWeight: FontWeight.w600, fontSize: 16)),
-              ]),
-      ),
-    );
-  }
-}
-
 class _Busy extends StatelessWidget {
   final bool busy;
   final String label;
@@ -117,7 +49,7 @@ class AuthScreen extends StatefulWidget {
 class _AuthScreenState extends State<AuthScreen> {
   final _id = TextEditingController(), _user = TextEditingController(), _email = TextEditingController();
   final _pass = TextEditingController(), _cap = TextEditingController();
-  bool _signup = false, _busy = false, _gBusy = false, _needCaptcha = false, _show = false;
+  bool _signup = false, _busy = false, _needCaptcha = false, _show = false;
   String? _capToken, _capImage, _capQuestion, _error;
 
   @override
@@ -206,23 +138,6 @@ class _AuthScreenState extends State<AuthScreen> {
     if (ok == true && mounted) Navigator.of(context).pop(true);
   }
 
-  Future<void> _google() async {
-    setState(() {
-      _gBusy = true;
-      _error = null;
-    });
-    try {
-      await Api.loginWithGoogle();
-      if (mounted) Navigator.of(context).pop(true);
-    } on ApiError catch (e) {
-      if (mounted) {
-        setState(() {
-          _gBusy = false;
-          if (e.message != 'Sign-in cancelled.') _error = e.message;
-        });
-      }
-    }
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -241,15 +156,6 @@ class _AuthScreenState extends State<AuthScreen> {
               const SizedBox(height: 4),
               Text('Save your list, write reviews and get alerts.', style: TextStyle(color: p.muted)),
               const SizedBox(height: 20),
-              GoogleButton(onPressed: (_busy || _gBusy) ? null : _google, busy: _gBusy),
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: 18),
-                child: Row(children: [
-                  Expanded(child: Divider(color: p.line)),
-                  Padding(padding: const EdgeInsets.symmetric(horizontal: 12), child: Text('or use email', style: TextStyle(color: p.muted, fontSize: 13))),
-                  Expanded(child: Divider(color: p.line)),
-                ]),
-              ),
               SegmentedButton<bool>(
                 showSelectedIcon: false,
                 segments: const [ButtonSegment(value: false, label: Text('Log in')), ButtonSegment(value: true, label: Text('Sign up'))],
@@ -304,7 +210,7 @@ class _AuthScreenState extends State<AuthScreen> {
               ],
               _ErrorText(_error),
               const SizedBox(height: 18),
-              SizedBox(height: 52, child: FilledButton(onPressed: (_busy || _gBusy) ? null : _submit, child: _Busy(_busy, _signup ? 'Create account' : 'Log in'))),
+              SizedBox(height: 52, child: FilledButton(onPressed: _busy ? null : _submit, child: _Busy(_busy, _signup ? 'Create account' : 'Log in'))),
               const SizedBox(height: 8),
               Center(
                 child: TextButton(

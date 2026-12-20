@@ -121,7 +121,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
             const SizedBox(height: 10),
             Row(mainAxisAlignment: MainAxisAlignment.center, children: [
               TextButton.icon(onPressed: _pic ? null : _pick, icon: const Icon(Icons.photo_camera_outlined, size: 18), label: const Text('Change picture')),
-              if (avatar.isNotEmpty && u['google'] != true) TextButton(onPressed: _pic ? null : _removePic, child: const Text('Remove')),
+              if (avatar.isNotEmpty) TextButton(onPressed: _pic ? null : _removePic, child: const Text('Remove')),
             ]),
             const SizedBox(height: 8),
             TextField(controller: _username, autocorrect: false, textInputAction: TextInputAction.next, decoration: const InputDecoration(labelText: 'Username', prefixIcon: Icon(Icons.alternate_email_rounded))),

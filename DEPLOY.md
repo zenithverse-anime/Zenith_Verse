@@ -205,8 +205,8 @@ The app is Android only. Push notifications while the app is closed need a free 
 
 
 ## Build 21 - Google + email accounts in the app
-* New API: `/api/v1/auth/google`, `/auth/email/register|verify|resend`, `/auth/password/forgot|reset`, `/me/email` (+`/confirm`). Login accepts email or username.
+* New API: `/auth/email/register|verify|resend`, `/auth/password/forgot|reset`, `/me/email` (+`/confirm`). Login accepts email or username.
 * New database columns are added automatically on first start (nothing to run).
-* Needs: `GOOGLE_CLIENT_ID` (Web client ID) for Google, and the existing `SMTP_USER` / `SMTP_PASS` for email codes. See `GOOGLE_SETUP.md`.
+* Needs: the existing `SMTP_USER` / `SMTP_PASS` for email codes.
 * Changing a password logs out the app everywhere (tokens are tied to the password).
 * The website keeps username + password sign-up exactly as before.
