@@ -9,6 +9,9 @@ on:
       - "mobile/**"
       - ".github/workflows/build-android.yml"
 
+permissions:
+  contents: write
+
 concurrency:
   group: apk
   cancel-in-progress: true
@@ -92,3 +95,15 @@ jobs:
             mobile/build/app/outputs/flutter-apk/Zenith-Verse-universal.apk
             mobile/build/app/outputs/flutter-apk/app-*-release.apk
           retention-days: 30
+
+      - name: Publish to GitHub Releases (latest APK)
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd mobile/build/app/outputs/flutter-apk
+          gh release delete app-latest --cleanup-tag --yes --repo "$GITHUB_REPOSITORY" || true
+          gh release create app-latest Zenith-Verse-universal.apk app-*-release.apk \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest \
+            --title "Zenith Verse app (latest build)" \
+            --notes "Android 8.0+. Download **Zenith-Verse-universal.apk** (works on every phone), allow 'Install unknown apps' for your browser, then open the file. Smaller per-CPU files: arm64-v8a (most phones), armeabi-v7a (older 32-bit), x86_64."
