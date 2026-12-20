@@ -192,7 +192,7 @@ Open the site in Chrome on Android > menu > "Install app" (or Menu > "Install th
 4. To hide the browser address bar inside the app, add to the WSGI file: `os.environ["ANDROID_PACKAGE"]="com.zenithverse.app"` and `os.environ["ANDROID_SHA256"]="<fingerprint from PWABuilder>"`, then Reload. The site then serves `/.well-known/assetlinks.json`.
 
 
-## Build 19 - update, news articles, native app
+## Build 20 - update, news articles, native app
 
 Update the website the same way as before (`unzip -o`, Reload). No new packages are needed.
 

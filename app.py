@@ -3639,6 +3639,8 @@ def assetlinks():
                                  "target": {"namespace": "android_app", "package_name": pkg, "sha256_cert_fingerprints": [sha]}}]), mimetype="application/json")
 
 def error_page(code, title, msg):
+    if request.path.startswith("/api/v1/"):              # the mobile app always gets JSON, never a web page
+        return _api_json({"ok": False, "error": msg}, code)
     try:
         return page(title, """<section class="errpage"><div class="big">%d</div><h1>%s</h1><p class="muted">%s</p>
         <p><a class="btn" href="{{ url_for('home') }}">Back to home</a> &nbsp; <a class="btn secondary" href="{{ url_for('random_anime') }}" style="background:#2a2840">{{ ico("dice") }} Surprise me</a></p></section>""" % (code, title, msg)), code

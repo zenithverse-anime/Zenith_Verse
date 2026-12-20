@@ -68,7 +68,7 @@ class NetImage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = Pal.of(context);
-    final box = Container(width: width, height: height, color: p.soft, child: Icon(Icons.pets, color: p.line, size: 28));
+    final box = Container(width: width, height: height, color: p.soft, child: const Center(child: Opacity(opacity: 0.35, child: CatMark(size: 28))));
     if (url.isEmpty) return ClipRRect(borderRadius: BorderRadius.circular(radius), child: box);
     return ClipRRect(
       borderRadius: BorderRadius.circular(radius),

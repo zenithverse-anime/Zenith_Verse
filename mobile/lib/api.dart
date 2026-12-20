@@ -62,6 +62,7 @@ class Api {
   static Map<String, String> get _headers => {
         'Content-Type': 'application/json',
         'Accept': 'application/json',
+        'User-Agent': 'ZenithVerseApp/1.0 (Android)',
         if (token != null) 'Authorization': 'Bearer $token',
       };
 
@@ -70,7 +71,11 @@ class Api {
     try {
       data = jsonDecode(utf8.decode(r.bodyBytes)) as Map<String, dynamic>;
     } catch (_) {
-      throw ApiError('The server sent an unexpected answer. Please try again.', r.statusCode);
+      throw ApiError(
+          r.statusCode == 404
+              ? 'The website has not been updated for the app yet (needs Build 19). Update the website, then tap Try again.'
+              : 'The server sent an unexpected answer (code ${r.statusCode}). Please try again.',
+          r.statusCode);
     }
     if (r.statusCode == 401 && token != null) {
       // token expired or revoked: sign out locally

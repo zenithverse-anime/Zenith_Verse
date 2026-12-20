@@ -18,12 +18,7 @@ class HomeScreen extends StatelessWidget {
       Padding(
         padding: const EdgeInsets.fromLTRB(16, 8, 8, 0),
         child: Row(children: [
-          Container(
-            width: 36,
-            height: 36,
-            decoration: BoxDecoration(color: p.btn, borderRadius: BorderRadius.circular(11)),
-            child: Icon(Icons.pets, color: p.btnInk, size: 20),
-          ),
+          const CatMark(size: 38),
           const SizedBox(width: 10),
           Expanded(child: Text('Zenith Verse', style: serif.copyWith(fontSize: 22, color: p.ink))),
           IconButton(
