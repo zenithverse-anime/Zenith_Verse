@@ -5,15 +5,17 @@ class Pal {
   final Color bg, panel, ink, ink2, muted, line, soft, btn, btnInk, gold;
   const Pal(this.bg, this.panel, this.ink, this.ink2, this.muted, this.line, this.soft, this.btn, this.btnInk, this.gold);
 
-  static const light = Pal(Color(0xFFF3F2EE), Color(0xFFFFFFFF), Color(0xFF16150F), Color(0xFF5B5952), Color(0xFF6C6A62),
-      Color(0xFFE2DFD6), Color(0xFFEBE9E2), Color(0xFF111111), Color(0xFFFFFFFF), Color(0xFFA15C07));
-  static const dark = Pal(Color(0xFF0F0F0E), Color(0xFF1B1B19), Color(0xFFF1EFE8), Color(0xFFB9B6AB), Color(0xFF9A978C),
-      Color(0xFF2B2B28), Color(0xFF242422), Color(0xFFF1EFE8), Color(0xFF111111), Color(0xFFE9B457));
+  static const light = Pal(Color(0xFFFFFFFF), Color(0xFFF2F2F2), Color(0xFF0A0A0A), Color(0xFF4A4A4A), Color(0xFF6B6B6B),
+      Color(0xFFE3E3E3), Color(0xFFEBEBEB), Color(0xFF0A0A0A), Color(0xFFFFFFFF), Color(0xFFA15C07));
+  // Dark = true black (AMOLED) with soft grey cards, like the reference design.
+  static const dark = Pal(Color(0xFF000000), Color(0xFF1A1A1A), Color(0xFFFFFFFF), Color(0xFFD0D0D0), Color(0xFFA0A0A0),
+      Color(0xFF2E2E2E), Color(0xFF242424), Color(0xFFFFFFFF), Color(0xFF000000), Color(0xFFE9B457));
 
   static Pal of(BuildContext c) => Theme.of(c).brightness == Brightness.dark ? dark : light;
 }
 
-const serif = TextStyle(fontFamily: 'serif', fontFamilyFallback: ['Georgia', 'Times New Roman'], fontWeight: FontWeight.w700);
+/// Headline style (kept under the old name): bold clean sans-serif.
+const serif = TextStyle(fontWeight: FontWeight.w700, letterSpacing: -0.4);
 
 ThemeData buildTheme(Brightness b) {
   final p = b == Brightness.dark ? Pal.dark : Pal.light;
@@ -38,11 +40,12 @@ ThemeData buildTheme(Brightness b) {
       centerTitle: false,
     ),
     navigationBarTheme: NavigationBarThemeData(
-      backgroundColor: p.panel,
-      indicatorColor: p.btn,
-      height: 68,
+      backgroundColor: Colors.transparent,
+      elevation: 0,
+      indicatorColor: b == Brightness.dark ? const Color(0xFF3A3A3A) : const Color(0xFFDADADA),
+      height: 72,
       labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
-      iconTheme: WidgetStateProperty.resolveWith((s) => IconThemeData(color: s.contains(WidgetState.selected) ? p.btnInk : p.muted)),
+      iconTheme: WidgetStateProperty.resolveWith((s) => IconThemeData(color: s.contains(WidgetState.selected) ? p.ink : p.muted)),
       labelTextStyle: WidgetStateProperty.resolveWith((s) =>
           TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: s.contains(WidgetState.selected) ? p.ink : p.muted)),
     ),
@@ -65,7 +68,7 @@ ThemeData buildTheme(Brightness b) {
     chipTheme: ChipThemeData(
       backgroundColor: p.panel,
       selectedColor: p.btn,
-      side: BorderSide(color: p.line),
+      side: BorderSide.none,
       shape: const StadiumBorder(),
       labelStyle: TextStyle(color: p.ink, fontWeight: FontWeight.w600),
       secondaryLabelStyle: TextStyle(color: p.btnInk, fontWeight: FontWeight.w600),

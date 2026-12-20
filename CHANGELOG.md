@@ -1,3 +1,7 @@
+## Build 23
+- New look from the reference: pure-black dark theme, bold sans-serif, big rounded poster cards with text on top, floating pill navigation bar (app) and black dark mode (website).
+- In-app official trailer player on anime pages (publisher's YouTube trailer, with the player's own controls and fullscreen).
+
 ## Build 22
 - Search fixed: newest search always wins (old slow answers can no longer replace it), empty answers are never cached, clear empty-state text, category chips hidden while searching.
 - Anime/Movies switch, news topic chips (Jump Festa, trailers, movies, seasons, manga, studios), rumor + Jump Festa labels.

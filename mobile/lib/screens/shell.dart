@@ -50,7 +50,13 @@ class _ShellState extends State<Shell> {
       },
       child: Scaffold(
         body: SafeArea(bottom: false, child: IndexedStack(index: _i, children: _pages)),
-        bottomNavigationBar: NavigationBar(
+        extendBody: false,
+        bottomNavigationBar: SafeArea(
+          top: false,
+          child: Container(
+            margin: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+            decoration: BoxDecoration(color: Theme.of(context).brightness == Brightness.dark ? const Color(0xFF181818) : const Color(0xFFF2F2F2), borderRadius: BorderRadius.circular(36), border: Border.all(color: Theme.of(context).dividerColor)),
+            child: ClipRRect(borderRadius: BorderRadius.circular(36), child: NavigationBar(
           selectedIndex: _i,
           onDestinationSelected: (v) => setState(() => _i = v),
           destinations: const [
@@ -60,7 +66,7 @@ class _ShellState extends State<Shell> {
             NavigationDestination(icon: Icon(Icons.bookmark_border_rounded), selectedIcon: Icon(Icons.bookmark_rounded), label: 'My List'),
             NavigationDestination(icon: Icon(Icons.person_outline_rounded), selectedIcon: Icon(Icons.person_rounded), label: 'Me'),
           ],
-        ),
+        )))),
       ),
     );
   }

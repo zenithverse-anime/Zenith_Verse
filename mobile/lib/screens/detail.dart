@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:youtube_player_iframe/youtube_player_iframe.dart';
 
 import '../api.dart';
 import '../theme.dart';
@@ -175,6 +176,12 @@ class _DetailScreenState extends State<DetailScreen> {
                           ),
                         ),
                     ]),
+                    if (a['trailer'] != null) ...[
+                      const SizedBox(height: 18),
+                      Text('Trailer', style: serif.copyWith(fontSize: 18, color: p.ink)),
+                      const SizedBox(height: 8),
+                      ClipRRect(borderRadius: BorderRadius.circular(18), child: TrailerPlayer(videoId: (a['trailer'] as Map)['id'] as String)),
+                    ],
                     const SizedBox(height: 18),
                     Text('Where to watch (official)', style: serif.copyWith(fontSize: 18, color: p.ink)),
                     const SizedBox(height: 8),
@@ -294,5 +301,42 @@ class _ReviewSheetState extends State<_ReviewSheet> {
         SizedBox(width: double.infinity, child: FilledButton(onPressed: _busy ? null : _send, child: Text(_busy ? 'Posting…' : 'Post review'))),
       ]),
     );
+  }
+}
+
+/// Official trailer / PV from the publisher's YouTube channel, played inside the app (subtitles, quality and
+/// fullscreen are the player's own controls). Created only when the person taps play, to save memory.
+class TrailerPlayer extends StatefulWidget {
+  final String videoId;
+  const TrailerPlayer({super.key, required this.videoId});
+  @override
+  State<TrailerPlayer> createState() => _TrailerPlayerState();
+}
+
+class _TrailerPlayerState extends State<TrailerPlayer> {
+  YoutubePlayerController? _c;
+
+  @override
+  void dispose() {
+    _c?.close();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_c == null) {
+      return GestureDetector(
+        onTap: () => setState(() => _c = YoutubePlayerController.fromVideoId(videoId: widget.videoId, autoPlay: true, params: const YoutubePlayerParams(showFullscreenButton: true, strictRelatedVideos: true))),
+        child: AspectRatio(
+          aspectRatio: 16 / 9,
+          child: Stack(fit: StackFit.expand, children: [
+            NetImage('https://img.youtube.com/vi/${widget.videoId}/hqdefault.jpg'),
+            const ColoredBox(color: Color(0x55000000)),
+            const Center(child: Icon(Icons.play_circle_fill_rounded, size: 64, color: Colors.white)),
+          ]),
+        ),
+      );
+    }
+    return YoutubePlayer(controller: _c!, aspectRatio: 16 / 9);
   }
 }

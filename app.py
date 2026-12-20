@@ -1413,7 +1413,7 @@ body.menu-open #bnavMenu{color:var(--red);background:var(--soft);border-color:co
 /* ---------- build 18: one new look, in Light and Dark ---------- */
 html[data-skin]{--display:'Fraunces',Georgia,'Times New Roman',serif;--red:var(--btn);--grad:linear-gradient(var(--btn),var(--btn));--link:var(--ink);--on:var(--btnink);--glow:transparent;--gs:none;--soft:var(--softc);--muted:var(--mutedc)}
 html[data-skin=paper]{color-scheme:light;--bg:#f3f2ee;--surf:#ffffff;--panel:#fbfaf7;--ink:#16150f;--ink2:#5b5952;--mutedc:#6c6a62;--line:#e2dfd6;--line2:#d9d6cc;--softc:#ebe9e2;--btn:#111111;--btnink:#ffffff;--cyan:#444;--cream:#222;--gold:#a15c07}
-html[data-skin=dark]{color-scheme:dark;--bg:#0f0f0e;--surf:#1b1b19;--panel:#161614;--ink:#f1efe8;--ink2:#b9b6ab;--mutedc:#9a978c;--line:#2b2b28;--line2:#3b3b36;--softc:#242422;--btn:#f1efe8;--btnink:#111111;--cyan:#cfcfc8;--cream:#ddd;--gold:#e9b457}
+html[data-skin=dark]{color-scheme:dark;--bg:#000000;--surf:#161616;--panel:#0d0d0d;--ink:#ffffff;--ink2:#d0d0d0;--mutedc:#a0a0a0;--line:#2e2e2e;--line2:#3d3d3d;--softc:#1f1f1f;--btn:#ffffff;--btnink:#111111;--cyan:#cfcfc8;--cream:#ddd;--gold:#e9b457}
 html[data-skin] body{--red:var(--btn)!important;--grad:linear-gradient(var(--btn),var(--btn))!important;--link:var(--ink)!important;--soft:var(--softc)!important;--glow:transparent!important;--on:var(--btnink)!important;background:var(--bg)!important;color:var(--ink);font-family:'DM Sans',Inter,system-ui,sans-serif;padding-top:0;padding-bottom:104px}
 html[data-skin] h1,html[data-skin] h2,html[data-skin] h3,html[data-skin] .brand{color:var(--ink)}
 html[data-skin] h1,html[data-skin] h2{font-family:var(--display);font-weight:700;letter-spacing:-.02em}
@@ -3454,6 +3454,8 @@ def api_anime(anime_id):
     out.update({"description": _plain(a.get("description"), 3000), "duration": a.get("duration"), "source": a.get("source"), "favourites": a.get("favourites"),
                 "studios": [n["name"] for n in (a.get("studios") or {}).get("nodes", [])], "start": fdate(a.get("startDate")), "end": fdate(a.get("endDate")),
                 "seasonLabel": season_label(a), "hindi": bool(has_hindi(a)),
+                "trailer": ({"site": (a.get("trailer") or {}).get("site"), "id": (a.get("trailer") or {}).get("id")}
+                            if (a.get("trailer") or {}).get("site") == "youtube" and re.fullmatch(r"[A-Za-z0-9_-]{6,20}", str((a.get("trailer") or {}).get("id") or "")) else None),
                 "watch": [{"site": x["site"], "url": x["url"]} for x in (a.get("externalLinks") or [])
                           if x.get("type") == "STREAMING" and _https(x.get("url"))][:8],
                 "officialLinks": [{"site": x["site"], "url": x["url"]} for x in (a.get("externalLinks") or [])
