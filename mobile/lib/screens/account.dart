@@ -23,7 +23,7 @@ class AccountScreen extends StatelessWidget {
         appBar: AppBar(title: Text('Me', style: serif.copyWith(fontSize: 24, color: p.ink))),
         body: MaxWidth(
           width: 700,
-          child: ListView(padding: const EdgeInsets.fromLTRB(16, 4, 16, 32), children: [
+          child: ListView(padding: const EdgeInsets.fromLTRB(16, 4, 16, 120), children: [
             if (Api.loggedIn) const _Profile() else _GuestCard(),
             const SizedBox(height: 22),
             Text('Settings', style: serif.copyWith(fontSize: 20, color: p.ink)),

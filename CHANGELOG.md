@@ -1,3 +1,6 @@
+## Build 24
+- Frosted-glass floating navigation bar (content scrolls behind it) and glass info panels on the home banner cards.
+
 ## Build 23
 - New look from the reference: pure-black dark theme, bold sans-serif, big rounded poster cards with text on top, floating pill navigation bar (app) and black dark mode (website).
 - In-app official trailer player on anime pages (publisher's YouTube trailer, with the player's own controls and fullscreen).

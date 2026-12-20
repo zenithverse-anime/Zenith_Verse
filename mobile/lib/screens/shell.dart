@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../api.dart';
+import '../widgets.dart';
 import 'account.dart';
 import 'browse.dart';
 import 'home.dart';
@@ -50,13 +51,16 @@ class _ShellState extends State<Shell> {
       },
       child: Scaffold(
         body: SafeArea(bottom: false, child: IndexedStack(index: _i, children: _pages)),
-        extendBody: false,
+        extendBody: true,
         bottomNavigationBar: SafeArea(
           top: false,
-          child: Container(
-            margin: const EdgeInsets.fromLTRB(12, 0, 12, 8),
-            decoration: BoxDecoration(color: Theme.of(context).brightness == Brightness.dark ? const Color(0xFF181818) : const Color(0xFFF2F2F2), borderRadius: BorderRadius.circular(36), border: Border.all(color: Theme.of(context).dividerColor)),
-            child: ClipRRect(borderRadius: BorderRadius.circular(36), child: NavigationBar(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+            child: Glass(
+              radius: 36,
+              blur: 26,
+              tint: 0.55,
+              child: NavigationBar(
           selectedIndex: _i,
           onDestinationSelected: (v) => setState(() => _i = v),
           destinations: const [

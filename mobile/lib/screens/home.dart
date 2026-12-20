@@ -79,7 +79,7 @@ class _HomeBodyState extends State<_HomeBody> {
       width: 1200,
       child: ListView(
         physics: const AlwaysScrollableScrollPhysics(),
-        padding: const EdgeInsets.only(bottom: 24),
+        padding: const EdgeInsets.only(bottom: 120),
         children: [
           if (hero.isNotEmpty) ...[
             const SizedBox(height: 8),
@@ -176,20 +176,22 @@ class _Hero extends StatelessWidget {
         child: Stack(fit: StackFit.expand, children: [
           // portrait poster fills the portrait card: nothing is stretched or zoomed
           NetImage(poster, width: double.infinity, height: double.infinity),
-          const DecoratedBox(
-            decoration: BoxDecoration(gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Color(0x00000000), Color(0x00000000), Color(0xE6000000)], stops: [0, .5, 1])),
-          ),
           Positioned(
-            left: 18,
-            right: 18,
-            bottom: 18,
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-              Text(((a['status'] ?? '') as String) == 'RELEASING' ? 'Airing now' : 'Featured', style: const TextStyle(color: Color(0xFFE0E0E0), fontSize: 15)),
-              const SizedBox(height: 2),
-              Text((a['title'] ?? '') as String, maxLines: 2, overflow: TextOverflow.ellipsis, style: serif.copyWith(fontSize: 26, height: 1.1, color: Colors.white)),
-              const SizedBox(height: 4),
-              Text(meta, style: const TextStyle(color: Color(0xFFE0E0E0), fontSize: 14)),
-            ]),
+            left: 10,
+            right: 10,
+            bottom: 10,
+            child: Glass(
+              radius: 22,
+              blur: 20,
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+                Text(((a['status'] ?? '') as String) == 'RELEASING' ? 'Airing now' : 'Featured', style: const TextStyle(color: Color(0xFFE6E6E6), fontSize: 14)),
+                const SizedBox(height: 2),
+                Text((a['title'] ?? '') as String, maxLines: 2, overflow: TextOverflow.ellipsis, style: serif.copyWith(fontSize: 24, height: 1.1, color: Colors.white)),
+                const SizedBox(height: 4),
+                Text(meta, style: const TextStyle(color: Color(0xFFE6E6E6), fontSize: 13.5)),
+              ]),
+            ),
           ),
         ]),
       ),

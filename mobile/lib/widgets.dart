@@ -1,3 +1,4 @@
+import 'dart:ui' show ImageFilter;
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -317,4 +318,35 @@ class _Label extends StatelessWidget {
         decoration: BoxDecoration(borderRadius: BorderRadius.circular(6), border: Border.all(color: c)),
         child: Text(t, style: TextStyle(color: c, fontSize: 10.5, fontWeight: FontWeight.w800, letterSpacing: .4)),
       );
+}
+
+/// Frosted-glass panel (blurs whatever is behind it). Used for the floating navigation bar and the text panels on banners.
+class Glass extends StatelessWidget {
+  final Widget child;
+  final double radius, blur;
+  final EdgeInsetsGeometry padding;
+  final double tint; // 0..1 darkness of the glass
+  const Glass({super.key, required this.child, this.radius = 24, this.blur = 22, this.padding = EdgeInsets.zero, this.tint = 0.34});
+  @override
+  Widget build(BuildContext context) {
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(radius),
+      child: BackdropFilter(
+        filter: ImageFilter.blur(sigmaX: blur, sigmaY: blur),
+        child: Container(
+          padding: padding,
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(radius),
+            gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [
+              dark ? Color.fromRGBO(255, 255, 255, 0.16) : Color.fromRGBO(255, 255, 255, 0.70),
+              dark ? Color.fromRGBO(0, 0, 0, tint) : Color.fromRGBO(255, 255, 255, 0.45),
+            ]),
+            border: Border.all(color: dark ? const Color(0x33FFFFFF) : const Color(0x22000000)),
+          ),
+          child: child,
+        ),
+      ),
+    );
+  }
 }

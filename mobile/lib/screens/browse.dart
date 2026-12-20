@@ -229,7 +229,7 @@ class _BrowseScreenState extends State<BrowseScreen> {
                         child: GridView.builder(
                           controller: _sc,
                           physics: const AlwaysScrollableScrollPhysics(),
-                          padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+                          padding: const EdgeInsets.fromLTRB(16, 8, 16, 120),
                           gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(maxCrossAxisExtent: 190, childAspectRatio: 0.5, crossAxisSpacing: 12, mainAxisSpacing: 12),
                           itemCount: _items.length + (_more ? 1 : 0),
                           itemBuilder: (_, i) => i >= _items.length ? const Center(child: CircularProgressIndicator()) : LayoutBuilder(builder: (c, box) => PosterCard(_items[i], width: box.maxWidth)),
