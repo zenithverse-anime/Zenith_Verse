@@ -27,7 +27,6 @@ class HomeScreen extends StatelessWidget {
               icon: const Icon(Icons.search_rounded),
               onPressed: () => Navigator.of(context).push(slideRoute(const BrowseScreen(autofocus: true, standalone: true)))),
           const _Bell(),
-          const _Avatar(),
         ]),
       ),
       Expanded(
@@ -37,38 +36,6 @@ class HomeScreen extends StatelessWidget {
         ),
       ),
     ]);
-  }
-}
-
-class _Avatar extends StatelessWidget {
-  const _Avatar();
-  @override
-  Widget build(BuildContext context) {
-    final p = Pal.of(context);
-    return ValueListenableBuilder<int>(
-      valueListenable: Api.authChanged,
-      builder: (c, _, __) {
-        final u = Api.user;
-        final pic = (u?['avatar'] ?? '') as String;
-        final name = ((u?['displayName'] ?? u?['username'] ?? '') as String);
-        return Padding(
-          padding: const EdgeInsets.only(left: 2, right: 8),
-          child: InkWell(
-            customBorder: const CircleBorder(),
-            onTap: () => Api.loggedIn ? Navigator.of(c).push(slideRoute(const AccountScreen())) : openAuth(c),
-            child: Container(
-              width: 40,
-              height: 40,
-              decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: p.line, width: 2), color: p.panel),
-              clipBehavior: Clip.antiAlias,
-              child: pic.isNotEmpty
-                  ? NetImage(pic, width: 40, height: 40)
-                  : Center(child: name.isEmpty ? Icon(Icons.person_outline_rounded, color: p.ink, size: 22) : Text(name[0].toUpperCase(), style: TextStyle(color: p.ink, fontWeight: FontWeight.w800))),
-            ),
-          ),
-        );
-      },
-    );
   }
 }
 
@@ -135,7 +102,7 @@ class _HomeBody extends StatefulWidget {
 }
 
 class _HomeBodyState extends State<_HomeBody> {
-  final _pc = PageController(viewportFraction: 0.78);
+  final _pc = PageController(viewportFraction: 0.92);
   int _page = 0;
 
   @override
@@ -155,12 +122,12 @@ class _HomeBodyState extends State<_HomeBody> {
       width: 1200,
       child: ListView(
         physics: const AlwaysScrollableScrollPhysics(),
-        padding: const EdgeInsets.only(bottom: 120),
+        padding: const EdgeInsets.only(bottom: 24),
         children: [
           if (hero.isNotEmpty) ...[
             const SizedBox(height: 8),
             SizedBox(
-              height: 430,
+              height: 300,
               child: PageView.builder(
                 controller: _pc,
                 itemCount: hero.length,
@@ -239,36 +206,44 @@ class _Hero extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final poster = ((a['imageXl'] ?? a['image'] ?? '') as String);
-    final meta = [
-      if (a['year'] != null) '${a['year']}',
-      if (((a['format'] ?? '') as String).isNotEmpty) a['format'] as String,
-      if (a['score'] != null) '\u2605 ${a['score']}',
-    ].join('  \u00b7  ');
+    final back = poster.isNotEmpty ? poster : ((a['banner'] ?? '') as String);
+    final desc = ((a['description'] ?? '') as String);
+    final pw = (MediaQuery.of(context).size.width * 0.3).clamp(92.0, 150.0).toDouble();
     return GestureDetector(
       onTap: () => openAnime(context, a['id'] as int, title: a['title'] as String?),
       child: Container(
         margin: const EdgeInsets.symmetric(horizontal: 6),
         clipBehavior: Clip.antiAlias,
-        decoration: BoxDecoration(borderRadius: BorderRadius.circular(28), color: const Color(0xFF1A1A1A)),
+        decoration: BoxDecoration(borderRadius: BorderRadius.circular(24), color: const Color(0xFF15130F)),
         child: Stack(fit: StackFit.expand, children: [
-          // portrait poster fills the portrait card: nothing is stretched or zoomed
-          NetImage(poster, width: double.infinity, height: double.infinity),
-          Positioned(
-            left: 10,
-            right: 10,
-            bottom: 10,
-            child: Glass(
-              radius: 22,
-              blur: 20,
-              padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-                Text(((a['status'] ?? '') as String) == 'RELEASING' ? 'Airing now' : 'Featured', style: const TextStyle(color: Color(0xFFE6E6E6), fontSize: 14)),
-                const SizedBox(height: 2),
-                Text((a['title'] ?? '') as String, maxLines: 2, overflow: TextOverflow.ellipsis, style: serif.copyWith(fontSize: 24, height: 1.1, color: Colors.white)),
-                const SizedBox(height: 4),
-                Text(meta, style: const TextStyle(color: Color(0xFFE6E6E6), fontSize: 13.5)),
-              ]),
-            ),
+          Opacity(opacity: 0.55, child: NetImage(back, width: double.infinity, height: 300)),
+          const DecoratedBox(
+            decoration: BoxDecoration(gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Color(0x66000000), Color(0xF0000000)])),
+          ),
+          Padding(
+            padding: const EdgeInsets.all(16),
+            child: Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
+              Container(
+                decoration: BoxDecoration(borderRadius: BorderRadius.circular(14), boxShadow: const [BoxShadow(color: Color(0x88000000), blurRadius: 14, offset: Offset(0, 6))]),
+                child: NetImage(poster, width: pw, height: pw * 1.5, radius: 14),
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+                  Wrap(spacing: 6, runSpacing: 6, children: [
+                    if (a['score'] != null) _Pill('\u2605 ${a['score']}', gold: true),
+                    if (a['year'] != null) _Pill('${a['year']}'),
+                    if (((a['format'] ?? '') as String).isNotEmpty) _Pill(a['format'] as String),
+                  ]),
+                  const SizedBox(height: 8),
+                  Text((a['title'] ?? '') as String, maxLines: 3, overflow: TextOverflow.ellipsis, style: serif.copyWith(fontSize: 22, height: 1.12, color: Colors.white)),
+                  if (desc.isNotEmpty) ...[
+                    const SizedBox(height: 6),
+                    Text(desc, maxLines: 3, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Color(0xCCFFFFFF), fontSize: 12.5, height: 1.35)),
+                  ],
+                ]),
+              ),
+            ]),
           ),
         ]),
       ),

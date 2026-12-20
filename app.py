@@ -220,7 +220,8 @@ def init_db():
             conn.execute("ALTER TABLE watch_links ADD COLUMN language TEXT NOT NULL DEFAULT 'original'")
         ucols = [r["name"] for r in conn.execute("PRAGMA table_info(users)")]
         for col, ddl in (("google_sub", "TEXT"), ("email_verified", "INTEGER NOT NULL DEFAULT 0"),
-                         ("picture_url", "TEXT DEFAULT ''"), ("display_name", "TEXT DEFAULT ''")):
+                         ("picture_url", "TEXT DEFAULT ''"), ("display_name", "TEXT DEFAULT ''"),
+                         ("instagram", "TEXT DEFAULT ''"), ("youtube", "TEXT DEFAULT ''"), ("location", "TEXT DEFAULT ''")):
             if col not in ucols:
                 conn.execute("ALTER TABLE users ADD COLUMN %s %s" % (col, ddl))
         conn.execute("CREATE TABLE IF NOT EXISTS email_codes (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, "
@@ -285,6 +286,99 @@ def socials():
            ("YouTube", _https(os.environ.get("YOUTUBE_URL", "https://www.youtube.com/@JiaxunQuotes7"))),
            ("Facebook", _https(os.environ.get("FACEBOOK_URL", "")))]
     return [(n, u) for n, u in out if u]
+
+@app.template_global()
+def apk_url():
+    """Where the Android app can be downloaded (GitHub Releases of the project; override with APK_URL)."""
+    return _https(os.environ.get("APK_URL", "https://github.com/zenithverse-anime/Zenith_Verse/releases/latest"))
+
+_IG_HANDLE = re.compile(r"[A-Za-z0-9._]{1,30}")
+_YT_HANDLE = re.compile(r"[A-Za-z0-9._-]{3,30}")
+_YT_PATH = re.compile(r"/(@[A-Za-z0-9._-]{3,30}|channel/UC[A-Za-z0-9_-]{20,30}|c/[A-Za-z0-9._-]{1,50}|user/[A-Za-z0-9._-]{1,50})")
+
+def clean_social(kind, v):
+    """Turns a handle (@name) or a link into one safe https address. Returns '' for empty and None when it is not valid."""
+    v = str(v or "").strip()
+    if not v:
+        return ""
+    if len(v) > 200 or re.search(r"[\s<>\"'`]", v):
+        return None
+    looks_like_link = bool(re.match(r"https?://", v, re.I)) or "/" in v or bool(re.match(r"(www\.|m\.)?(instagram|youtube)\.com", v, re.I))
+    if not looks_like_link:                                   # a plain handle: @name or name
+        h = v.lstrip("@")
+        if kind == "instagram":
+            return "https://www.instagram.com/%s/" % h.lower() if _IG_HANDLE.fullmatch(h) and not h.endswith(".") else None
+        return "https://www.youtube.com/@%s" % h if _YT_HANDLE.fullmatch(h) else None
+    if not re.match(r"https?://", v, re.I):
+        v = "https://" + v
+    from urllib.parse import urlparse
+    u = urlparse(v)
+    host = (u.hostname or "").lower()
+    if u.username or u.password or u.port:
+        return None
+    path = u.path.rstrip("/")
+    if kind == "instagram":
+        if host not in ("instagram.com", "www.instagram.com", "m.instagram.com"):
+            return None
+        h = path.lstrip("/")
+        return "https://www.instagram.com/%s/" % h.lower() if _IG_HANDLE.fullmatch(h) and not h.endswith(".") else None
+    if host not in ("youtube.com", "www.youtube.com", "m.youtube.com"):
+        return None
+    return "https://www.youtube.com" + path if _YT_PATH.fullmatch(path) else None
+
+def is_owner_row(u):
+    """True only for the platform owner's own account (decided on the server, from the database row)."""
+    return bool(u) and (u["username"] or "").lower() == OWNER_USERNAME
+
+OWNER_ONLY_FIELDS = ("displayName", "location", "instagram", "youtube")
+
+def clean_text(v, n):
+    return re.sub(r"[\x00-\x1f\x7f<>]", "", str(v or "")).strip()[:n]
+
+def apply_profile(user, d):
+    """Validates and saves profile fields. d is a dict of the fields the person sent. Returns (error, new_username)."""
+    uid = user["id"]
+    sets, vals = [], []
+    owner = is_owner_row(user)
+    if not owner:
+        # Display name, location and social links are owner-only. Other people may only keep them empty.
+        if any(str(d.get(k) or "").strip() for k in OWNER_ONLY_FIELDS):
+            return "These profile options are only available to the site owner.", None
+        d = {k: v for k, v in d.items() if k not in OWNER_ONLY_FIELDS}
+    if "username" in d:
+        un = str(d["username"] or "").strip()
+        if un and un != user["username"]:
+            if not USERNAME_RE.fullmatch(un):
+                return "Username must be 3–30 characters: letters, numbers, dot, dash or underscore.", None
+            if un.lower() != user["username"].lower() and name_reserved(un):
+                return "That username is reserved. Please choose another one.", None
+            if un.lower() == OWNER_USERNAME and user["username"].lower() != OWNER_USERNAME:
+                return "That username is reserved. Please choose another one.", None
+            if safe_db(lambda c: c.execute("SELECT 1 FROM users WHERE lower(username)=lower(?) AND id!=?", (un, uid)).fetchone(), None):
+                return "That username is already taken.", None
+            if rate_count("rename", str(uid), 86400) >= 3:
+                return "You changed your username too often today. Try again tomorrow.", None
+            rate_hit("rename", str(uid))
+            sets.append("username=?"); vals.append(un)
+    if "displayName" in d:
+        sets.append("display_name=?"); vals.append(clean_text(d["displayName"], 40))
+    if "bio" in d:
+        sets.append("bio=?"); vals.append(clean_text(d["bio"], 300))
+    if "location" in d:
+        sets.append("location=?"); vals.append(clean_text(d["location"], 60))
+    for kind, label in (("instagram", "Instagram"), ("youtube", "YouTube")):
+        if kind in d:
+            u = clean_social(kind, d[kind])
+            if u is None:
+                return "That %s link is not valid. Use @yourname or your profile link." % label, None
+            sets.append(kind + "=?"); vals.append(u)
+    if sets:
+        try:
+            with db() as c:
+                c.execute("UPDATE users SET %s WHERE id=?" % ",".join(sets), vals + [uid])
+        except sqlite3.IntegrityError:
+            return "That username is already taken.", None
+    return None, None
 
 _stats_cache = {"t": 0, "v": None}
 
@@ -1412,8 +1506,8 @@ body.menu-open #bnavMenu{color:var(--red);background:var(--soft);border-color:co
 
 /* ---------- build 18: one new look, in Light and Dark ---------- */
 html[data-skin]{--display:'Fraunces',Georgia,'Times New Roman',serif;--red:var(--btn);--grad:linear-gradient(var(--btn),var(--btn));--link:var(--ink);--on:var(--btnink);--glow:transparent;--gs:none;--soft:var(--softc);--muted:var(--mutedc)}
-html[data-skin=paper]{color-scheme:light;--bg:#ffffff;--surf:#f2f2f7;--panel:#f7f7f9;--ink:#000000;--ink2:#3a3a3c;--mutedc:#6e6e73;--line:#e5e5ea;--line2:#d1d1d6;--softc:#f2f2f7;--btn:#000000;--btnink:#ffffff;--cyan:#444;--cream:#222;--gold:#a15c07}
-html[data-skin=dark]{color-scheme:dark;--bg:#000000;--surf:#1c1c1e;--panel:#0d0d0f;--ink:#ffffff;--ink2:#d1d1d6;--mutedc:#8e8e93;--line:#2c2c2e;--line2:#3a3a3c;--softc:#1c1c1e;--btn:#ffffff;--btnink:#111111;--cyan:#cfcfc8;--cream:#ddd;--gold:#e9b457}
+html[data-skin=paper]{color-scheme:light;--bg:#f3f2ee;--surf:#ffffff;--panel:#fbfaf7;--ink:#16150f;--ink2:#5b5952;--mutedc:#6c6a62;--line:#e2dfd6;--line2:#d9d6cc;--softc:#ebe9e2;--btn:#111111;--btnink:#ffffff;--cyan:#444;--cream:#222;--gold:#a15c07}
+html[data-skin=dark]{color-scheme:dark;--bg:#0f0f0e;--surf:#1b1b19;--panel:#161614;--ink:#f1efe8;--ink2:#b9b6ab;--mutedc:#9a978c;--line:#2b2b28;--line2:#3b3b36;--softc:#242422;--btn:#f1efe8;--btnink:#111111;--cyan:#cfcfc8;--cream:#ddd;--gold:#e9b457}
 html[data-skin] body{--red:var(--btn)!important;--grad:linear-gradient(var(--btn),var(--btn))!important;--link:var(--ink)!important;--soft:var(--softc)!important;--glow:transparent!important;--on:var(--btnink)!important;background:var(--bg)!important;color:var(--ink);font-family:'DM Sans',Inter,system-ui,sans-serif;padding-top:0;padding-bottom:104px}
 html[data-skin] h1,html[data-skin] h2,html[data-skin] h3,html[data-skin] .brand{color:var(--ink)}
 html[data-skin] h1,html[data-skin] h2{font-family:var(--display);font-weight:700;letter-spacing:-.02em}
@@ -1623,7 +1717,7 @@ img{max-width:100%;height:auto}
 <a class="mrow" href="{{ url_for('about') }}">{{ ico("info") }}<span>About</span><i>&rsaquo;</i></a>
 {% if is_admin() %}<a class="mrow" href="{{ url_for('admin') }}">{{ ico("shield") }}<span>Dashboard</span><i>&rsaquo;</i></a>{% endif %}
 {% if session.get('user_id') %}<a class="mrow" href="{{ url_for('logout') }}">{{ ico("menu") }}<span>Log out</span><i>&rsaquo;</i></a>{% endif %}
-{% if socials() %}<p class="msec">Follow us</p><div class="socials">{% for n,u in socials() %}<a class="soc-{{ n|lower }}" href="{{ u }}" target="_blank" rel="noopener noreferrer me">{{ social_icon(n) }}<span>{{ n }}</span></a>{% endfor %}</div>{% endif %}
+{% if apk_url() %}<p class="msec">Android app</p><div class="socials"><a href="{{ apk_url() }}" rel="noopener"><span>Download the APK</span></a></div>{% endif %}{% if socials() %}<p class="msec">Follow us</p><div class="socials">{% for n,u in socials() %}<a class="soc-{{ n|lower }}" href="{{ u }}" target="_blank" rel="noopener noreferrer me">{{ social_icon(n) }}<span>{{ n }}</span></a>{% endfor %}</div>{% endif %}
 <div class="themepick" role="group" aria-label="Appearance"><span>{{ ico("palette") }} Appearance</span><div><button type="button" data-theme="paper">Light</button><button type="button" data-theme="dark">Dark</button><button type="button" data-theme="auto">Auto</button></div></div>
 <button type="button" class="mrow installbtn" id="installBtn">{{ ico("plus") }}<span>Install the app</span><i>&rsaquo;</i></button>
 </aside>
@@ -1644,7 +1738,7 @@ if('serviceWorker' in navigator){window.addEventListener('load',function(){navig
 <button class="closesearch" id="closeSearch" type="button" aria-label="Close search">×</button></div>
 <button class="totop" id="toTop" type="button" aria-label="Back to top">&uarr;</button>
 <main class="wrap">{% with messages=get_flashed_messages() %}{% for m in messages %}<div class="flash">{{ m }}</div>{% endfor %}{% endwith %}{{ content|safe }}</main>
-<footer>Zenith Verse · Discover. Track. Review. Connect.<div class="socials" aria-label="Follow us">{% for n,u in socials() %}<a class="soc-{{ n|lower }}" href="{{ u }}" target="_blank" rel="noopener noreferrer me">{{ social_icon(n) }}<span>{{ n }}</span></a>{% endfor %}</div><small><a href="{{ url_for('about') }}">About</a> · <a href="{{ url_for('privacy') }}">Privacy</a> · <a href="{{ url_for('feedback') }}">Feedback</a>{% if is_admin() %} · <a href="{{ url_for('admin') }}">Dashboard</a>{% endif %} · We do not host video.</small></footer><script>
+<footer>Zenith Verse · Discover. Track. Review. Connect.<div class="socials" aria-label="Follow us">{% for n,u in socials() %}<a class="soc-{{ n|lower }}" href="{{ u }}" target="_blank" rel="noopener noreferrer me">{{ social_icon(n) }}<span>{{ n }}</span></a>{% endfor %}</div><small>{% if apk_url() %}<a href="{{ apk_url() }}" rel="noopener">Get the Android app</a> · {% endif %}<a href="{{ url_for('about') }}">About</a> · <a href="{{ url_for('privacy') }}">Privacy</a> · <a href="{{ url_for('feedback') }}">Feedback</a>{% if is_admin() %} · <a href="{{ url_for('admin') }}">Dashboard</a>{% endif %} · We do not host video.</small></footer><script>
 (function(){
   var q=document.getElementById('q'), box=document.getElementById('suggest');
   if(q&&box){
@@ -2806,14 +2900,14 @@ def logout():
 @app.route("/profile/<username>")
 def profile(username):
     with db() as conn:
-        user=conn.execute("SELECT id,username,bio,avatar,created_at,email,email_verified,picture_url,display_name,google_sub,password_hash FROM users WHERE username=?",(username,)).fetchone()
+        user=conn.execute("SELECT id,username,bio,avatar,created_at,display_name,picture_url,instagram,youtube,location FROM users WHERE lower(username)=lower(?)",(username,)).fetchone()
         if not user: abort(404)
         reviews=conn.execute("SELECT anime_id,anime_title,rating,body,created_at FROM reviews WHERE user_id=? ORDER BY created_at DESC",(user["id"],)).fetchall()
     own=session.get("user_id")==user["id"]
     return page(username+"'s profile", """
     <section class="panel"><div style="display:flex;gap:22px;align-items:center;flex-wrap:wrap">
     {% if user.avatar %}<img class="avatar" src="{{ url_for('static',filename='uploads/'+user.avatar) }}">{% else %}<div class="avatar" style="display:grid;place-items:center;font-size:2rem">人</div>{% endif %}
-    <div><h1>{{ user.username }}{{ owner_badge(user.username) }}</h1><p class="muted">{{ user.bio or 'Anime fan · Zenith Verse member' }}</p>{% if own %}<a class="btn" href="{{ url_for('edit_profile') }}">Customize profile</a>{% endif %}</div></div></section>
+    <div><h1>{{ user.display_name or user.username }}{{ owner_badge(user.username) }}</h1>{% if user.display_name %}<p class="muted">@{{ user.username }}</p>{% endif %}<p class="muted">{{ user.bio or 'Anime fan · Zenith Verse member' }}</p>{% if user.location %}<p class="muted">{{ user.location }}</p>{% endif %}{% if user.instagram or user.youtube %}<div class="socials">{% if user.instagram %}<a class="soc-instagram" href="{{ user.instagram }}" target="_blank" rel="noopener noreferrer me">{{ social_icon('Instagram') }}<span>Instagram</span></a>{% endif %}{% if user.youtube %}<a class="soc-youtube" href="{{ user.youtube }}" target="_blank" rel="noopener noreferrer me">{{ social_icon('YouTube') }}<span>YouTube</span></a>{% endif %}</div>{% endif %}{% if own %}<a class="btn" href="{{ url_for('edit_profile') }}">Customize profile</a>{% endif %}</div></div></section>
     <h2>Reviews</h2>{% for r in reviews %}<div class="panel"><a href="{{ url_for('anime_detail',anime_id=r.anime_id) }}">{{ r.anime_title }}</a> · {{ r.rating }}/10<p>{{ r.body }}</p></div>{% else %}<p class="muted">No reviews yet.</p>{% endfor %}
     """,user=user,reviews=reviews,own=own)
 
@@ -2822,48 +2916,49 @@ def profile(username):
 def edit_profile():
     with db() as conn: user=conn.execute("SELECT * FROM users WHERE id=?",(session["user_id"],)).fetchone()
     if request.method=="POST":
-        username=request.form.get("username","").strip()
-        bio=request.form.get("bio","").strip()[:300]
-        if not USERNAME_RE.fullmatch(username):
-            flash("Username must be 3–30 characters: letters, numbers, dot, dash or underscore.")
-        elif username.lower() != user["username"].lower() and name_reserved(username):
-            flash("That username is reserved. Please choose another one.")
-        elif username.lower() == OWNER_USERNAME and user["username"].lower() != OWNER_USERNAME:
-            flash("That username is reserved. Please choose another one.")
-        elif safe_db(lambda c: c.execute("SELECT 1 FROM users WHERE lower(username)=lower(?) AND id!=?", (username, session["user_id"])).fetchone()):
-            flash("That username is already taken.")
-        else:
-            avatar=user["avatar"]
-            file=request.files.get("avatar")
-            if file and file.filename:
-                if not safe_image_name(file.filename):
-                    flash("Use PNG, JPG, JPEG or WEBP image files.")
-                    return redirect(url_for("edit_profile"))
-                try:
-                    filename=save_avatar(file, session["user_id"])
-                except Exception:
-                    app.logger.exception("avatar rejected")
-                    flash("That file is not a valid picture. Use a normal PNG, JPG or WEBP photo.")
-                    return redirect(url_for("edit_profile"))
-                if avatar:
-                    old=UPLOAD_DIR/avatar
-                    if old.exists(): old.unlink()
-                avatar=filename
+        f=request.form
+        data={"username":f.get("username",""),"bio":f.get("bio","")}
+        if is_owner_row(user):
+            data.update({"displayName":f.get("display_name",""),"location":f.get("location",""),
+                         "instagram":f.get("instagram",""),"youtube":f.get("youtube","")})
+        err,_=apply_profile(user,data)
+        if err:
+            flash(err); return redirect(url_for("edit_profile"))
+        avatar=user["avatar"]
+        file=request.files.get("avatar")
+        if file and file.filename:
+            if not safe_image_name(file.filename):
+                flash("Use PNG, JPG, JPEG or WEBP image files."); return redirect(url_for("edit_profile"))
             try:
-                with db() as conn:
-                    conn.execute("UPDATE users SET username=?,bio=?,avatar=? WHERE id=?",
-                                 (username,bio,avatar,session["user_id"]))
-                session["username"]=username; session["avatar"]=avatar
-                flash("Profile updated.")
-                return redirect(url_for("profile",username=username))
-            except sqlite3.IntegrityError:
-                flash("That username is already taken.")
+                filename=save_avatar(file, session["user_id"])
+            except Exception:
+                app.logger.exception("avatar rejected")
+                flash("That file is not a valid picture. Use a normal PNG, JPG or WEBP photo."); return redirect(url_for("edit_profile"))
+            if avatar:
+                old=UPLOAD_DIR/avatar
+                if old.exists(): old.unlink()
+            avatar=filename
+        elif f.get("remove_avatar")=="1" and avatar:
+            old=UPLOAD_DIR/avatar
+            if old.exists(): old.unlink()
+            avatar=""
+        with db() as conn:
+            conn.execute("UPDATE users SET avatar=? WHERE id=?",(avatar,session["user_id"]))
+            nu=conn.execute("SELECT username FROM users WHERE id=?",(session["user_id"],)).fetchone()["username"]
+        session["username"]=nu; session["avatar"]=avatar
+        flash("Profile updated.")
+        return redirect(url_for("profile",username=nu))
     return page("Customize profile", """
     <h1>Customize your profile</h1><form method="post" enctype="multipart/form-data" class="panel">
-    <label>Username</label><input name="username" value="{{ user.username }}" minlength="3" required>
+    <label>Username</label><input name="username" value="{{ user.username }}" minlength="3" maxlength="30" required>
+    {% if is_owner %}<label>Display name (shown on your profile)</label><input name="display_name" value="{{ user.display_name or '' }}" maxlength="40">{% endif %}
     <label>About you (max 300 characters)</label><textarea name="bio" maxlength="300">{{ user.bio }}</textarea>
-    <label>Profile picture (PNG, JPG or WEBP; max 3 MB)</label><input type="file" name="avatar" accept=".png,.jpg,.jpeg,.webp,image/png,image/jpeg,image/webp">
-    <p><button>Save profile</button></p></form>""",user=user)
+    {% if is_owner %}<label>Location (optional)</label><input name="location" value="{{ user.location or '' }}" maxlength="60">
+    <label>Instagram (@name or profile link)</label><input name="instagram" value="{{ user.instagram or '' }}" maxlength="200" placeholder="@yourname">
+    <label>YouTube (@handle or channel link)</label><input name="youtube" value="{{ user.youtube or '' }}" maxlength="200" placeholder="@yourchannel">{% endif %}
+    <label>Profile picture (PNG, JPG or WEBP)</label><input type="file" name="avatar" accept=".png,.jpg,.jpeg,.webp,image/png,image/jpeg,image/webp">
+    {% if user.avatar %}<label><input type="checkbox" name="remove_avatar" value="1" style="width:auto"> Remove my current picture</label>{% endif %}
+    <p><button>Save profile</button></p></form>""",user=user,is_owner=is_owner_row(user))
 
 def throttled(kind, limit, window):
     """True (and a message) when this person posts too fast. Protects against spam floods."""
@@ -3261,7 +3356,7 @@ def _api_user(required=False):
         try:
             tok = _api_ser.loads(h[7:], max_age=API_TOKEN_DAYS * 86400)
             uid, pv = tok["u"], tok["pv"]
-            row = safe_db(lambda c: c.execute("SELECT id,username,bio,avatar,created_at,email,email_verified,picture_url,display_name,google_sub,password_hash FROM users WHERE id=?", (uid,)).fetchone(), None)
+            row = safe_db(lambda c: c.execute("SELECT id,username,bio,avatar,created_at,email,email_verified,picture_url,display_name,google_sub,password_hash,instagram,youtube,location FROM users WHERE id=?", (uid,)).fetchone(), None)
             return row if row and hmac.compare_digest(row["password_hash"][-10:], pv) else None
         except (BadSignature, SignatureExpired, KeyError, TypeError):
             return None
@@ -3292,7 +3387,9 @@ def _api_public(u):
         av = u["picture_url"]
     return {"id": u["id"], "username": u["username"], "displayName": u["display_name"] or u["username"], "bio": u["bio"] or "",
             "joined": (u["created_at"] or "")[:10], "avatar": av, "email": _real_email(u),
-            "emailVerified": bool(u["email_verified"]), "google": bool(u["google_sub"])}
+            "emailVerified": bool(u["email_verified"]), "google": bool(u["google_sub"]),
+            "instagram": u["instagram"] or "", "youtube": u["youtube"] or "", "location": u["location"] or "",
+            "owner": is_owner_row(u)}
 
 def _api_body():
     d = request.get_json(silent=True)
@@ -3362,7 +3459,7 @@ def api_register():
     except sqlite3.IntegrityError:
         return _api_err("That username is already taken.", 409)
     rate_hit("signup", ip)
-    user = safe_db(lambda c: c.execute("SELECT id,username,bio,avatar,created_at,email,email_verified,picture_url,display_name,google_sub,password_hash FROM users WHERE id=?", (uid,)).fetchone(), None)
+    user = safe_db(lambda c: c.execute("SELECT id,username,bio,avatar,created_at,email,email_verified,picture_url,display_name,google_sub,password_hash,instagram,youtube,location FROM users WHERE id=?", (uid,)).fetchone(), None)
     return _api_json(_api_login_payload(user), 201)
 
 @app.route("/api/v1/login", methods=["POST"])
@@ -3393,10 +3490,8 @@ def api_login():
 def api_me():
     u = request.api_user
     if request.method == "POST":
-        bio = str(_api_body().get("bio", ""))[:300]
-        with db() as c:
-            c.execute("UPDATE users SET bio=? WHERE id=?", (bio, u["id"]))
-        u = safe_db(lambda c: c.execute("SELECT id,username,bio,avatar,created_at,email,email_verified,picture_url,display_name,google_sub,password_hash FROM users WHERE id=?", (u["id"],)).fetchone(), u)
+        apply_profile(u, {"bio": str(_api_body().get("bio", ""))})
+        u = safe_db(lambda c: c.execute("SELECT id,username,bio,avatar,created_at,email,email_verified,picture_url,display_name,google_sub,password_hash,instagram,youtube,location FROM users WHERE id=?", (u["id"],)).fetchone(), u)
     n = safe_db(lambda c: c.execute("SELECT COUNT(*) FROM watchlist WHERE user_id=?", (u["id"],)).fetchone()[0], 0)
     r = safe_db(lambda c: c.execute("SELECT COUNT(*) FROM reviews WHERE user_id=?", (u["id"],)).fetchone()[0], 0)
     return _api_json({"ok": True, "user": _api_public(u), "stats": {"list": n, "reviews": r}})
@@ -3836,6 +3931,45 @@ def api_google():
             conn.execute("UPDATE users SET display_name=?, picture_url=? WHERE id=?", (name or u["display_name"], pic, u["id"]))
     u = safe_db(lambda c: c.execute("SELECT * FROM users WHERE google_sub=?", (sub,)).fetchone(), None)
     return _api_json(_api_login_payload(u))
+
+
+@app.route("/api/v1/me/profile", methods=["POST"])
+@api_auth
+def api_profile():
+    u = request.api_user; d = _api_body()
+    err, _ = apply_profile(u, d)
+    if err:
+        return _api_err(err, 400)
+    u2 = safe_db(lambda c: c.execute("SELECT %s FROM users WHERE id=?" % "id,username,bio,avatar,created_at,email,email_verified,picture_url,display_name,google_sub,password_hash,instagram,youtube,location", (u["id"],)).fetchone(), u)
+    return _api_json({"ok": True, "user": _api_public(u2)})
+
+@app.route("/api/v1/me/avatar", methods=["POST"])
+@api_auth
+def api_avatar():
+    u = request.api_user
+    if rate_count("avatar", str(u["id"]), 3600) >= 10:
+        return _api_err("Too many picture changes. Try again later.", 429)
+    rate_hit("avatar", str(u["id"]))
+    old = u["avatar"]
+    if request.form.get("remove") == "1":
+        name = ""
+    else:
+        f = request.files.get("avatar")
+        if not f or not f.filename or not safe_image_name(f.filename):
+            return _api_err("Choose a PNG, JPG or WEBP picture.", 400)
+        try:
+            name = save_avatar(f, u["id"])
+        except Exception:
+            return _api_err("That file is not a valid picture.", 400)
+    with db() as c:
+        c.execute("UPDATE users SET avatar=? WHERE id=?", (name, u["id"]))
+    if old and "/" not in old:
+        try:
+            (UPLOAD_DIR / old).unlink()
+        except OSError:
+            pass
+    u2 = safe_db(lambda c: c.execute("SELECT %s FROM users WHERE id=?" % "id,username,bio,avatar,created_at,email,email_verified,picture_url,display_name,google_sub,password_hash,instagram,youtube,location", (u["id"],)).fetchone(), u)
+    return _api_json({"ok": True, "user": _api_public(u2)})
 
 
 @app.route("/api/v1/<path:_rest>", methods=["GET", "POST", "DELETE"])

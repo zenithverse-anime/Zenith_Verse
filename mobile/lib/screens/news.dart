@@ -84,7 +84,7 @@ class _NewsScreenState extends State<NewsScreen> {
             return ListView.separated(
               controller: _sc,
               physics: const AlwaysScrollableScrollPhysics(),
-              padding: const EdgeInsets.fromLTRB(16, 4, 16, 120),
+              padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
               itemCount: _items.length + (_more ? 1 : 0),
               separatorBuilder: (_, __) => const SizedBox(height: 16),
               itemBuilder: (_, i) => i >= _items.length ? const Center(child: CircularProgressIndicator()) : NewsCard(_items[i]),
@@ -93,7 +93,7 @@ class _NewsScreenState extends State<NewsScreen> {
           return GridView.builder(
             controller: _sc,
             physics: const AlwaysScrollableScrollPhysics(),
-            padding: const EdgeInsets.fromLTRB(16, 4, 16, 120),
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
             gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: cols, crossAxisSpacing: 16, mainAxisSpacing: 16, mainAxisExtent: 400),
             itemCount: _items.length,
             itemBuilder: (_, i) => NewsCard(_items[i]),

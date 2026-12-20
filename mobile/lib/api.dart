@@ -231,6 +231,34 @@ class Api {
   static Future<void> forgotPassword(String email) => send('POST', '/api/v1/auth/password/forgot', {'email': email});
   static Future<void> resetPassword(String email, String code, String password) =>
       send('POST', '/api/v1/auth/password/reset', {'email': email, 'code': code, 'password': password});
+  static Future<void> _saveUser(Map d) async {
+    user = (d['user'] as Map).cast<String, dynamic>();
+    await prefs.setString('user', jsonEncode(user));
+    authChanged.value++;
+  }
+
+  /// Saves any of: username, displayName, bio, location, instagram, youtube.
+  static Future<void> updateProfile(Map<String, dynamic> fields) async => _saveUser(await send('POST', '/api/v1/me/profile', fields));
+
+  /// Uploads a new profile picture from [path], or removes the current one when [path] is null.
+  static Future<void> setAvatar(String? path) async {
+    try {
+      final req = http.MultipartRequest('POST', Uri.parse('$base/api/v1/me/avatar'))
+        ..headers.addAll({'Accept': 'application/json', 'User-Agent': 'ZenithVerseApp/1.0 (Android)', if (token != null) 'Authorization': 'Bearer $token'});
+      if (path == null) {
+        req.fields['remove'] = '1';
+      } else {
+        req.files.add(await http.MultipartFile.fromPath('avatar', path));
+      }
+      final r = await http.Response.fromStream(await req.send().timeout(const Duration(seconds: 60)));
+      await _saveUser(_decode(r));
+    } on ApiError {
+      rethrow;
+    } catch (e) {
+      throw ApiError('Could not upload the picture. Check your connection and try again.');
+    }
+  }
+
   static Future<void> requestEmailChange(String email, String password) => send('POST', '/api/v1/me/email', {'email': email, 'password': password});
 
   static Future<void> confirmEmailChange(String code) async {

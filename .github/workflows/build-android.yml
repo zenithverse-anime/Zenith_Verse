@@ -96,14 +96,29 @@ jobs:
             mobile/build/app/outputs/flutter-apk/app-*-release.apk
           retention-days: 30
 
-      - name: Publish to GitHub Releases (latest APK)
+      - name: Publish to GitHub Releases
         if: github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          VERSION=$(grep '^version:' mobile/pubspec.yaml | sed 's/version: *//; s/+.*//')
+          TAG="v$VERSION"
           cd mobile/build/app/outputs/flutter-apk
-          gh release delete app-latest --cleanup-tag --yes --repo "$GITHUB_REPOSITORY" || true
-          gh release create app-latest Zenith-Verse-universal.apk app-*-release.apk \
+          gh release delete "$TAG" --cleanup-tag --yes --repo "$GITHUB_REPOSITORY" || true
+          cat > notes.md <<NOTES
+          ## Zenith Verse app $VERSION (Android 8.0+)
+
+          **Install**
+          1. Download **Zenith-Verse-universal.apk** below (it works on every Android phone, 32-bit and 64-bit).
+          2. Open it. If Android asks, allow "Install unknown apps" for your browser or file manager.
+          3. Tap Install, then open Zenith Verse.
+
+          Smaller files for advanced users: \`arm64-v8a\` (most phones since 2017), \`armeabi-v7a\` (older 32-bit phones), \`x86_64\` (emulators/Chromebooks).
+
+          **What's in this version**: Google and email sign-in, profile editing with picture, Instagram and YouTube links, Anime and Movies tabs, news with Jump Festa topic, official trailers and watch links, light and dark mode.
+
+          Updates install over the old version (same signing key). Source code: this repository.
+          NOTES
+          gh release create "$TAG" Zenith-Verse-universal.apk app-*-release.apk \
             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest \
-            --title "Zenith Verse app (latest build)" \
-            --notes "Android 8.0+. Download **Zenith-Verse-universal.apk** (works on every phone), allow 'Install unknown apps' for your browser, then open the file. Smaller per-CPU files: arm64-v8a (most phones), armeabi-v7a (older 32-bit), x86_64."
+            --title "Zenith Verse app $VERSION" --notes-file notes.md

@@ -12,8 +12,8 @@ const _cats = {'trending': 'Trending', 'popular': 'Popular', 'top': 'Top rated',
 /// Search + browse. Works as a bottom-nav tab, or as a pushed screen (standalone) from genre chips and "See all".
 class BrowseScreen extends StatefulWidget {
   final String? genre, category;
-  final bool autofocus, standalone;
-  const BrowseScreen({super.key, this.genre, this.category, this.autofocus = false, this.standalone = false});
+  final bool autofocus, standalone, moviesOnly;
+  const BrowseScreen({super.key, this.genre, this.category, this.autofocus = false, this.standalone = false, this.moviesOnly = false});
   @override
   State<BrowseScreen> createState() => _BrowseScreenState();
 }
@@ -24,7 +24,7 @@ class _BrowseScreenState extends State<BrowseScreen> {
   final _items = <Map<String, dynamic>>[];
   Timer? _debounce;
   String _cat = 'trending';
-  bool _movies = false;
+  late final bool _movies = widget.moviesOnly;
   String? _genre;
   int _page = 1;
   int _req = 0; // newest request wins, so a slow old answer can never replace a newer search
@@ -119,7 +119,7 @@ class _BrowseScreenState extends State<BrowseScreen> {
               onChanged: _onSearch,
               onSubmitted: (_) => _load(reset: true),
               decoration: InputDecoration(
-                hintText: 'Search anime, movies, studios…',
+                hintText: _movies ? 'Search movies…' : 'Search anime, studios…',
                 prefixIcon: const Icon(Icons.search_rounded),
                 suffixIcon: _q.text.isEmpty
                     ? null
@@ -134,18 +134,6 @@ class _BrowseScreenState extends State<BrowseScreen> {
           ),
           IconButton(tooltip: 'Schedule', icon: const Icon(Icons.calendar_month_rounded), onPressed: () => Navigator.of(context).push(slideRoute(const ScheduleScreen()))),
         ]),
-      ),
-      Padding(
-        padding: const EdgeInsets.fromLTRB(16, 0, 16, 6),
-        child: SegmentedButton<bool>(
-          showSelectedIcon: false,
-          segments: const [ButtonSegment(value: false, label: Text('Anime'), icon: Icon(Icons.tv_rounded)), ButtonSegment(value: true, label: Text('Movies'), icon: Icon(Icons.local_movies_rounded))],
-          selected: {_movies},
-          onSelectionChanged: (v) {
-            setState(() => _movies = v.first);
-            _load(reset: true);
-          },
-        ),
       ),
       if (_q.text.trim().isEmpty)
       SizedBox(
@@ -215,7 +203,7 @@ class _BrowseScreenState extends State<BrowseScreen> {
                           child: Column(mainAxisSize: MainAxisSize.min, children: [
                             Icon(Icons.search_off_rounded, size: 48, color: p.muted),
                             const SizedBox(height: 12),
-                            Text(_q.text.trim().isEmpty ? 'Nothing here yet.' : 'No anime found for "${_q.text.trim()}".', textAlign: TextAlign.center, style: TextStyle(color: p.ink2, fontSize: 16)),
+                            Text(_q.text.trim().isEmpty ? 'Nothing here yet.' : '${_movies ? 'No movie' : 'No anime'} found for "${_q.text.trim()}".', textAlign: TextAlign.center, style: TextStyle(color: p.ink2, fontSize: 16)),
                             const SizedBox(height: 6),
                             Text(_genre != null ? 'Try "All genres", or check the spelling.' : 'Check the spelling or try another name.', textAlign: TextAlign.center, style: TextStyle(color: p.muted)),
                             if (_genre != null) TextButton(onPressed: () { _genre = null; _load(reset: true); }, child: const Text('Show all genres')),
@@ -229,7 +217,7 @@ class _BrowseScreenState extends State<BrowseScreen> {
                         child: GridView.builder(
                           controller: _sc,
                           physics: const AlwaysScrollableScrollPhysics(),
-                          padding: const EdgeInsets.fromLTRB(16, 8, 16, 120),
+                          padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
                           gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(maxCrossAxisExtent: 190, childAspectRatio: 0.5, crossAxisSpacing: 12, mainAxisSpacing: 12),
                           itemCount: _items.length + (_more ? 1 : 0),
                           itemBuilder: (_, i) => i >= _items.length ? const Center(child: CircularProgressIndicator()) : LayoutBuilder(builder: (c, box) => PosterCard(_items[i], width: box.maxWidth)),

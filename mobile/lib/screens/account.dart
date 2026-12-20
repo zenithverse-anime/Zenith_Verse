@@ -7,6 +7,7 @@ import '../theme.dart';
 import '../widgets.dart';
 import 'about.dart';
 import 'auth.dart';
+import 'edit_profile.dart';
 import 'notifications.dart';
 
 export 'auth.dart' show openAuth;
@@ -23,7 +24,7 @@ class AccountScreen extends StatelessWidget {
         appBar: AppBar(title: Text('Me', style: serif.copyWith(fontSize: 24, color: p.ink))),
         body: MaxWidth(
           width: 700,
-          child: ListView(padding: const EdgeInsets.fromLTRB(16, 4, 16, 120), children: [
+          child: ListView(padding: const EdgeInsets.fromLTRB(16, 4, 16, 32), children: [
             if (Api.loggedIn) const _Profile() else _GuestCard(),
             const SizedBox(height: 22),
             Text('Settings', style: serif.copyWith(fontSize: 20, color: p.ink)),
@@ -50,7 +51,7 @@ class AccountScreen extends StatelessWidget {
               ),
             ],
             const SizedBox(height: 22),
-            Center(child: Text('Zenith Verse app 1.1', style: TextStyle(color: p.muted, fontSize: 12))),
+            Center(child: Text('Zenith Verse app 1.2', style: TextStyle(color: p.muted, fontSize: 12))),
           ]),
         ),
       ),
@@ -98,27 +99,6 @@ class _ProfileState extends State<_Profile> {
     } catch (_) {}
   }
 
-  Future<void> _editBio() async {
-    final c = TextEditingController(text: (Api.user?['bio'] ?? '') as String);
-    final text = await showDialog<String>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('About you'),
-        content: TextField(controller: c, maxLength: 300, maxLines: 4, decoration: const InputDecoration(hintText: 'A line about your anime taste')),
-        actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')), FilledButton(onPressed: () => Navigator.pop(ctx, c.text), child: const Text('Save'))],
-      ),
-    );
-    if (text == null) return;
-    try {
-      final d = await Api.send('POST', '/api/v1/me', {'bio': text});
-      Api.user = (d['user'] as Map).cast<String, dynamic>();
-      await Api.prefs.setString('user', jsonEncode(Api.user));
-      if (mounted) setState(() {});
-    } catch (e) {
-      if (mounted) toast(context, e.toString());
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
     final p = Pal.of(context);
@@ -142,11 +122,21 @@ class _ProfileState extends State<_Profile> {
               if (email.isNotEmpty) Text(email, style: TextStyle(color: p.muted, fontSize: 12.5), maxLines: 1, overflow: TextOverflow.ellipsis),
             ]),
           ),
-          IconButton(tooltip: 'Edit bio', onPressed: _editBio, icon: const Icon(Icons.edit_outlined)),
+          IconButton(tooltip: 'Edit profile', onPressed: () async { await Navigator.of(context).push(slideRoute(const EditProfileScreen())); if (mounted) setState(() {}); }, icon: const Icon(Icons.edit_outlined)),
         ]),
         if (((u['bio'] ?? '') as String).isNotEmpty) Padding(padding: const EdgeInsets.only(top: 12), child: Text(u['bio'] as String, style: TextStyle(color: p.ink2, height: 1.4))),
-        const SizedBox(height: 10),
+        if (((u['location'] ?? '') as String).isNotEmpty) Padding(padding: const EdgeInsets.only(top: 8), child: Row(children: [Icon(Icons.place_outlined, size: 16, color: p.muted), const SizedBox(width: 4), Text(u['location'] as String, style: TextStyle(color: p.muted))])),
+        if (((u['instagram'] ?? '') as String).isNotEmpty || ((u['youtube'] ?? '') as String).isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(top: 10),
+            child: Row(children: [
+              if (((u['instagram'] ?? '') as String).isNotEmpty) IconButton(tooltip: 'Instagram', onPressed: () => openLink(u['instagram'] as String), icon: const SocialIcon('instagram', size: 26)),
+              if (((u['youtube'] ?? '') as String).isNotEmpty) IconButton(tooltip: 'YouTube', onPressed: () => openLink(u['youtube'] as String), icon: const SocialIcon('youtube', size: 28)),
+            ]),
+          ),
+        const SizedBox(height: 4),
         Wrap(spacing: 8, children: [
+          if (email.isNotEmpty) TextButton.icon(onPressed: () => Navigator.of(context).push(slideRoute(ForgotPasswordScreen(email: email))), icon: const Icon(Icons.lock_reset_rounded, size: 18), label: const Text('Change password')),
           TextButton.icon(onPressed: () async { await changeEmailFlow(context); if (mounted) setState(() {}); }, icon: const Icon(Icons.alternate_email_rounded, size: 18), label: Text(email.isEmpty ? 'Add email' : 'Change email')),
         ]),
         Row(children: [
@@ -218,6 +208,22 @@ class _SettingsState extends State<_Settings> {
           secondary: Icon(Icons.notifications_active_outlined, color: p.ink),
           title: const Text('Airing & news alerts', style: TextStyle(fontWeight: FontWeight.w700)),
           subtitle: const Text('Show the red dot for new stories and episodes'),
+        ),
+        Divider(height: 1, color: p.line),
+        ListTile(
+          leading: SocialIcon('instagram', size: 24, color: p.ink),
+          title: const Text('Instagram', style: TextStyle(fontWeight: FontWeight.w700)),
+          subtitle: const Text('@jiaxunquotes'),
+          trailing: const Icon(Icons.open_in_new_rounded, size: 18),
+          onTap: () => openLink('https://www.instagram.com/jiaxunquotes'),
+        ),
+        Divider(height: 1, color: p.line),
+        ListTile(
+          leading: SocialIcon('youtube', size: 26, color: p.ink),
+          title: const Text('YouTube', style: TextStyle(fontWeight: FontWeight.w700)),
+          subtitle: const Text('@JiaxunQuotes7'),
+          trailing: const Icon(Icons.open_in_new_rounded, size: 18),
+          onTap: () => openLink('https://www.youtube.com/@JiaxunQuotes7'),
         ),
         Divider(height: 1, color: p.line),
         ListTile(

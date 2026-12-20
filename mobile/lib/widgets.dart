@@ -1,4 +1,3 @@
-import 'dart:ui' show ImageFilter;
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -320,33 +319,49 @@ class _Label extends StatelessWidget {
       );
 }
 
-/// Frosted-glass panel (blurs whatever is behind it). Used for the floating navigation bar and the text panels on banners.
-class Glass extends StatelessWidget {
-  final Widget child;
-  final double radius, blur;
-  final EdgeInsetsGeometry padding;
-  final double tint; // 0..1 darkness of the glass
-  const Glass({super.key, required this.child, this.radius = 24, this.blur = 22, this.padding = EdgeInsets.zero, this.tint = 0.34});
+
+/// Simple Instagram / YouTube glyphs drawn in code. kind: 'instagram' or 'youtube'.
+class SocialIcon extends StatelessWidget {
+  final String kind;
+  final double size;
+  final Color? color;
+  const SocialIcon(this.kind, {super.key, this.size = 22, this.color});
   @override
-  Widget build(BuildContext context) {
-    final dark = Theme.of(context).brightness == Brightness.dark;
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(radius),
-      child: BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: blur, sigmaY: blur),
-        child: Container(
-          padding: padding,
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(radius),
-            gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [
-              dark ? Color.fromRGBO(255, 255, 255, 0.16) : Color.fromRGBO(255, 255, 255, 0.70),
-              dark ? Color.fromRGBO(0, 0, 0, tint) : Color.fromRGBO(255, 255, 255, 0.45),
-            ]),
-            border: Border.all(color: dark ? const Color(0x33FFFFFF) : const Color(0x22000000)),
-          ),
-          child: child,
-        ),
-      ),
-    );
+  Widget build(BuildContext context) =>
+      CustomPaint(size: Size(size, size), painter: _SocialPainter(kind, color ?? Pal.of(context).ink));
+}
+
+class _SocialPainter extends CustomPainter {
+  final String kind;
+  final Color c;
+  _SocialPainter(this.kind, this.c);
+  @override
+  void paint(Canvas canvas, Size s) {
+    final w = s.width;
+    final line = Paint()
+      ..color = c
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = w * 0.09
+      ..strokeCap = StrokeCap.round
+      ..isAntiAlias = true;
+    final fill = Paint()
+      ..color = c
+      ..isAntiAlias = true;
+    if (kind == 'instagram') {
+      canvas.drawRRect(RRect.fromRectAndRadius(Rect.fromLTWH(w * .08, w * .08, w * .84, w * .84), Radius.circular(w * .25)), line);
+      canvas.drawCircle(Offset(w / 2, w / 2), w * .2, line);
+      canvas.drawCircle(Offset(w * .74, w * .26), w * .055, fill);
+    } else {
+      canvas.drawRRect(RRect.fromRectAndRadius(Rect.fromLTWH(w * .04, w * .2, w * .92, w * .6), Radius.circular(w * .18)), line);
+      final tri = Path()
+        ..moveTo(w * .42, w * .36)
+        ..lineTo(w * .42, w * .64)
+        ..lineTo(w * .66, w * .5)
+        ..close();
+      canvas.drawPath(tri, fill);
+    }
   }
+
+  @override
+  bool shouldRepaint(covariant _SocialPainter old) => old.kind != kind || old.c != c;
 }

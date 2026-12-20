@@ -1,6 +1,12 @@
 ## Build 26
 - Colours now follow the BitChord reference (true black/white, iOS-style greys, red accent #FA2D48 available) on the website and the app.
 
+## Build 27
+- Icon-only bottom navigation (Home, Anime, Movies, News, My list, Profile); Frost/glass removed; original Paper theme restored on site and app.
+- Profile editor: username, bio and picture for every member. Display name, location and Instagram/YouTube links are **owner-only**, enforced on the server (`is_owner_row`), not just hidden in the UI.
+- Public profile shows social icons only when set (owner). Users can only edit their own account (token-bound).
+- GitHub Actions publishes the APKs to GitHub Releases (tag v<version>) with install notes.
+
 ## Build 25
 - Profile picture (top right of Home), Recents list, and a glass mini bar above the navigation ("Continue where you left off") as in the reference screenshot.
 

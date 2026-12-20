@@ -14,7 +14,7 @@ anime news, reviews and your own watch list.</p>
   <img alt="Light and dark" src="https://img.shields.io/badge/Light%20%2B%20Dark-mode-111111?style=for-the-badge">
 </p>
 
-<p align="center"><a href="../../releases/tag/app-latest"><b>Download the Android app (APK)</b></a> &nbsp;·&nbsp; <a href="https://zenithverse.pythonanywhere.com"><b>Open the website</b></a></p>
+<p align="center"><a href="../../releases/latest"><b>Download the Android app (APK)</b></a> &nbsp;·&nbsp; <a href="https://zenithverse.pythonanywhere.com"><b>Open the website</b></a></p>
 
 ---
 

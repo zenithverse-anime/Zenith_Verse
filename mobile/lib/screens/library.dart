@@ -99,7 +99,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
                       ])
                     : ListView.builder(
                         physics: const AlwaysScrollableScrollPhysics(),
-                        padding: const EdgeInsets.fromLTRB(16, 4, 16, 120),
+                        padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
                         itemCount: shown.length,
                         itemBuilder: (_, i) => _Item(shown[i]),
                       ),
