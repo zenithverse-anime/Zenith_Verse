@@ -5,11 +5,12 @@ class Pal {
   final Color bg, panel, ink, ink2, muted, line, soft, btn, btnInk, gold;
   const Pal(this.bg, this.panel, this.ink, this.ink2, this.muted, this.line, this.soft, this.btn, this.btnInk, this.gold);
 
-  static const light = Pal(Color(0xFFFFFFFF), Color(0xFFF2F2F2), Color(0xFF0A0A0A), Color(0xFF4A4A4A), Color(0xFF6B6B6B),
-      Color(0xFFE3E3E3), Color(0xFFEBEBEB), Color(0xFF0A0A0A), Color(0xFFFFFFFF), Color(0xFFA15C07));
-  // Dark = true black (AMOLED) with soft grey cards, like the reference design.
-  static const dark = Pal(Color(0xFF000000), Color(0xFF1A1A1A), Color(0xFFFFFFFF), Color(0xFFD0D0D0), Color(0xFFA0A0A0),
-      Color(0xFF2E2E2E), Color(0xFF242424), Color(0xFFFFFFFF), Color(0xFF000000), Color(0xFFE9B457));
+  // Colour values follow the BitChord reference: true black / white, iOS-style greys, one red accent (#FA2D48).
+  static const light = Pal(Color(0xFFFFFFFF), Color(0xFFF2F2F7), Color(0xFF000000), Color(0xFF3A3A3C), Color(0xFF6E6E73),
+      Color(0xFFE5E5EA), Color(0xFFF7F7F9), Color(0xFF000000), Color(0xFFFFFFFF), Color(0xFFA15C07));
+  static const dark = Pal(Color(0xFF000000), Color(0xFF1C1C1E), Color(0xFFFFFFFF), Color(0xFFD1D1D6), Color(0xFF8E8E93),
+      Color(0xFF2C2C2E), Color(0xFF0D0D0F), Color(0xFFFFFFFF), Color(0xFF000000), Color(0xFFE9B457));
+  static const accent = Color(0xFFFA2D48);
 
   static Pal of(BuildContext c) => Theme.of(c).brightness == Brightness.dark ? dark : light;
 }

@@ -1,3 +1,6 @@
+## Build 26
+- Colours now follow the BitChord reference (true black/white, iOS-style greys, red accent #FA2D48 available) on the website and the app.
+
 ## Build 25
 - Profile picture (top right of Home), Recents list, and a glass mini bar above the navigation ("Continue where you left off") as in the reference screenshot.
 
