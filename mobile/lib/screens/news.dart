@@ -17,6 +17,9 @@ class _NewsScreenState extends State<NewsScreen> {
   int _page = 1;
   bool _more = true, _loading = false;
   String? _error;
+  String _topic = '';
+  int _req = 0;
+  static const _topics = {'': 'All', 'jump festa': 'Jump Festa', 'trailer': 'Trailers', 'movie': 'Movies', 'season': 'New seasons', 'manga': 'Manga', 'studio': 'Studios'};
 
   @override
   void initState() {
@@ -34,7 +37,8 @@ class _NewsScreenState extends State<NewsScreen> {
   }
 
   Future<void> _load({bool reset = false}) async {
-    if (_loading || (!reset && !_more)) return;
+    if (!reset && (_loading || !_more)) return;
+    final id = ++_req;
     if (reset) {
       _page = 1;
       _more = true;
@@ -44,8 +48,8 @@ class _NewsScreenState extends State<NewsScreen> {
       _error = null;
     });
     try {
-      final d = await Api.get('/api/v1/news?page=$_page', cache: true, force: reset && _items.isNotEmpty, ttlSec: 180);
-      if (!mounted) return;
+      final d = await Api.get('/api/v1/news?page=$_page${_topic.isEmpty ? '' : '&q=${Uri.encodeQueryComponent(_topic)}'}', cache: true, force: reset && _items.isNotEmpty, ttlSec: 180);
+      if (!mounted || id != _req) return;
       setState(() {
         if (reset) _items.clear();
         _items.addAll((d['items'] as List).cast<Map<String, dynamic>>());
@@ -97,7 +101,29 @@ class _NewsScreenState extends State<NewsScreen> {
         }),
       );
     }
-    final content = MaxWidth(width: 1300, child: body);
+    final chips = SizedBox(
+      height: 50,
+      child: ListView(scrollDirection: Axis.horizontal, padding: const EdgeInsets.fromLTRB(16, 4, 16, 6), children: [
+        for (final e in _topics.entries)
+          Padding(
+            padding: const EdgeInsets.only(right: 8),
+            child: ChoiceChip(
+              label: Text(e.value),
+              selected: _topic == e.key,
+              showCheckmark: false,
+              labelStyle: TextStyle(color: _topic == e.key ? p.btnInk : p.ink, fontWeight: FontWeight.w600),
+              onSelected: (_) {
+                _topic = e.key;
+                _load(reset: true);
+              },
+            ),
+          ),
+      ]),
+    );
+    if (_items.isEmpty && !_loading && _error == null) {
+      body = Center(child: Padding(padding: const EdgeInsets.all(32), child: Text(_topic.isEmpty ? 'No stories yet. Pull down to refresh.' : 'No "${_topics[_topic]}" stories right now. Check back soon.', textAlign: TextAlign.center, style: TextStyle(color: p.muted))));
+    }
+    final content = MaxWidth(width: 1300, child: Column(children: [chips, Expanded(child: body)]));
     return Scaffold(
       appBar: AppBar(
         automaticallyImplyLeading: widget.standalone,

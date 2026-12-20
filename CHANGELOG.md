@@ -1,3 +1,9 @@
+## Build 22
+- Search fixed: newest search always wins (old slow answers can no longer replace it), empty answers are never cached, clear empty-state text, category chips hidden while searching.
+- Anime/Movies switch, news topic chips (Jump Festa, trailers, movies, seasons, manga, studios), rumor + Jump Festa labels.
+- Anime page: official streaming links ("Where to watch"), cleaner header (no overlapping title/chips), sharper banner.
+- About anime guide in the app.
+
 ## Build 21
 - App: Continue with Google, email sign-up with 6-digit verification, forgot/reset password, change email, show-password toggle, secure token storage (Android Keystore), switch account.
 - App: home banner shows the poster whole instead of a zoomed crop; cat logo everywhere.

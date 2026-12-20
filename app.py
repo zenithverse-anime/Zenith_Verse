@@ -3310,7 +3310,10 @@ def _card_json(m):
             "nextEpisode": ({"episode": m["nextAiringEpisode"]["episode"], "at": m["nextAiringEpisode"]["airingAt"]} if m.get("nextAiringEpisode") else None)}
 
 def _news_json(n, full=False):
-    out = {"key": n["key"], "title": n["title"], "summary": n.get("summary", ""), "image": n.get("image", ""), "source": n.get("source", ""),
+    low = (n["title"] + " " + (n.get("summary") or "")).lower()
+    out = {"rumor": bool(re.search(r"\b(rumou?r|leak|leaked|reportedly|unconfirmed|speculation)\b", low)),
+           "tag": "Jump Festa" if "jump festa" in low else "",
+           "key": n["key"], "title": n["title"], "summary": n.get("summary", ""), "image": n.get("image", ""), "source": n.get("source", ""),
            "ts": int(n.get("ts") or 0), "author": n.get("author", "")}
     if full:
         out.update({"body": n.get("body") or [], "link": n.get("link", ""), "animeId": n.get("anime_id")})
@@ -3450,7 +3453,11 @@ def api_anime(anime_id):
     out = _card_json(a)
     out.update({"description": _plain(a.get("description"), 3000), "duration": a.get("duration"), "source": a.get("source"), "favourites": a.get("favourites"),
                 "studios": [n["name"] for n in (a.get("studios") or {}).get("nodes", [])], "start": fdate(a.get("startDate")), "end": fdate(a.get("endDate")),
-                "seasonLabel": season_label(a), "hindi": bool(has_hindi(a))})
+                "seasonLabel": season_label(a), "hindi": bool(has_hindi(a)),
+                "watch": [{"site": x["site"], "url": x["url"]} for x in (a.get("externalLinks") or [])
+                          if x.get("type") == "STREAMING" and _https(x.get("url"))][:8],
+                "officialLinks": [{"site": x["site"], "url": x["url"]} for x in (a.get("externalLinks") or [])
+                          if x.get("type") == "INFO" and _https(x.get("url"))][:4]})
     u = _api_user()
     out["inList"] = None
     if u:
@@ -3486,6 +3493,10 @@ def api_news():
     except ValueError:
         pn = 1
     items = all_news(60, wait=True)
+    q = re.sub(r"[^\w\s-]", "", (request.args.get("q") or "").lower())[:40].strip()
+    if q:
+        words = q.split()
+        items = [n for n in items if all(w in (n["title"] + " " + (n.get("summary") or "")).lower() for w in words)]
     return _api_json({"ok": True, "items": [_news_json(n) for n in items[(pn - 1) * 12: pn * 12]], "hasNext": len(items) > pn * 12}, cache=120)
 
 @app.route("/api/v1/news/<key>")

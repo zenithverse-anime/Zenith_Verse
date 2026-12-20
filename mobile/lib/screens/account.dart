@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../api.dart';
 import '../theme.dart';
 import '../widgets.dart';
+import 'about.dart';
 import 'auth.dart';
 import 'notifications.dart';
 
@@ -217,6 +218,13 @@ class _SettingsState extends State<_Settings> {
           secondary: Icon(Icons.notifications_active_outlined, color: p.ink),
           title: const Text('Airing & news alerts', style: TextStyle(fontWeight: FontWeight.w700)),
           subtitle: const Text('Show the red dot for new stories and episodes'),
+        ),
+        Divider(height: 1, color: p.line),
+        ListTile(
+          leading: Icon(Icons.menu_book_outlined, color: p.ink),
+          title: const Text('About anime', style: TextStyle(fontWeight: FontWeight.w700)),
+          trailing: const Icon(Icons.chevron_right_rounded),
+          onTap: () => Navigator.of(context).push(slideRoute(const AboutAnimeScreen())),
         ),
         Divider(height: 1, color: p.line),
         ListTile(

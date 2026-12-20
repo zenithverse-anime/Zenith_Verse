@@ -24,8 +24,10 @@ class _BrowseScreenState extends State<BrowseScreen> {
   final _items = <Map<String, dynamic>>[];
   Timer? _debounce;
   String _cat = 'trending';
+  bool _movies = false;
   String? _genre;
   int _page = 1;
+  int _req = 0; // newest request wins, so a slow old answer can never replace a newer search
   bool _more = true, _loading = false;
   String? _error;
   List<String> _genres = const [];
@@ -58,7 +60,8 @@ class _BrowseScreenState extends State<BrowseScreen> {
   }
 
   Future<void> _load({bool reset = false}) async {
-    if (_loading || (!reset && !_more)) return;
+    if (!reset && (_loading || !_more)) return;
+    final id = ++_req;
     if (reset) {
       _page = 1;
       _more = true;
@@ -70,10 +73,14 @@ class _BrowseScreenState extends State<BrowseScreen> {
     });
     final qs = StringBuffer('/api/v1/browse?page=$_page&category=$_cat');
     if (_q.text.trim().isNotEmpty) qs.write('&q=${Uri.encodeQueryComponent(_q.text.trim())}');
+    if (_movies) qs.write('&format=MOVIE');
     if (_genre != null) qs.write('&genre=${Uri.encodeQueryComponent(_genre!)}');
     try {
       final d = await Api.get(qs.toString(), cache: true, ttlSec: 300);
-      if (!mounted) return;
+      if (!mounted || id != _req) return;
+      if ((d['items'] as List).isEmpty) {
+        await Api.prefs.remove('c:${qs.toString()}'); // never keep an empty answer cached
+      }
       setState(() {
         _items.addAll((d['items'] as List).cast<Map<String, dynamic>>());
         _more = d['hasNext'] == true;
@@ -81,7 +88,7 @@ class _BrowseScreenState extends State<BrowseScreen> {
         _loading = false;
       });
     } catch (e) {
-      if (mounted) {
+      if (mounted && id == _req) {
         setState(() {
           _loading = false;
           _error = e.toString();
@@ -92,7 +99,8 @@ class _BrowseScreenState extends State<BrowseScreen> {
 
   void _onSearch(String _) {
     _debounce?.cancel();
-    _debounce = Timer(const Duration(milliseconds: 450), () => _load(reset: true));
+    setState(() {}); // refresh the clear (x) button and the chip rows
+    _debounce = Timer(const Duration(milliseconds: 400), () => _load(reset: true));
   }
 
   @override
@@ -111,7 +119,7 @@ class _BrowseScreenState extends State<BrowseScreen> {
               onChanged: _onSearch,
               onSubmitted: (_) => _load(reset: true),
               decoration: InputDecoration(
-                hintText: 'Search anime, genres, studios…',
+                hintText: 'Search anime, movies, studios…',
                 prefixIcon: const Icon(Icons.search_rounded),
                 suffixIcon: _q.text.isEmpty
                     ? null
@@ -127,6 +135,19 @@ class _BrowseScreenState extends State<BrowseScreen> {
           IconButton(tooltip: 'Schedule', icon: const Icon(Icons.calendar_month_rounded), onPressed: () => Navigator.of(context).push(slideRoute(const ScheduleScreen()))),
         ]),
       ),
+      Padding(
+        padding: const EdgeInsets.fromLTRB(16, 0, 16, 6),
+        child: SegmentedButton<bool>(
+          showSelectedIcon: false,
+          segments: const [ButtonSegment(value: false, label: Text('Anime'), icon: Icon(Icons.tv_rounded)), ButtonSegment(value: true, label: Text('Movies'), icon: Icon(Icons.local_movies_rounded))],
+          selected: {_movies},
+          onSelectionChanged: (v) {
+            setState(() => _movies = v.first);
+            _load(reset: true);
+          },
+        ),
+      ),
+      if (_q.text.trim().isEmpty)
       SizedBox(
         height: 46,
         child: ListView(scrollDirection: Axis.horizontal, padding: const EdgeInsets.symmetric(horizontal: 16), children: [
@@ -188,7 +209,19 @@ class _BrowseScreenState extends State<BrowseScreen> {
             : _items.isEmpty && _error != null
                 ? ErrorView(_error!, () => _load(reset: true))
                 : _items.isEmpty
-                    ? Center(child: Text('No anime found.', style: TextStyle(color: p.muted)))
+                    ? Center(
+                        child: Padding(
+                          padding: const EdgeInsets.all(32),
+                          child: Column(mainAxisSize: MainAxisSize.min, children: [
+                            Icon(Icons.search_off_rounded, size: 48, color: p.muted),
+                            const SizedBox(height: 12),
+                            Text(_q.text.trim().isEmpty ? 'Nothing here yet.' : 'No anime found for "${_q.text.trim()}".', textAlign: TextAlign.center, style: TextStyle(color: p.ink2, fontSize: 16)),
+                            const SizedBox(height: 6),
+                            Text(_genre != null ? 'Try "All genres", or check the spelling.' : 'Check the spelling or try another name.', textAlign: TextAlign.center, style: TextStyle(color: p.muted)),
+                            if (_genre != null) TextButton(onPressed: () { _genre = null; _load(reset: true); }, child: const Text('Show all genres')),
+                          ]),
+                        ),
+                      )
                     : RefreshIndicator(
                         onRefresh: () async {
                           await _load(reset: true);

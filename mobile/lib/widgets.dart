@@ -175,6 +175,14 @@ class NewsCard extends StatelessWidget {
           Padding(
             padding: const EdgeInsets.all(14),
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              if (n['rumor'] == true || ((n['tag'] ?? '') as String).isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 4),
+                  child: Wrap(spacing: 6, children: [
+                    if (((n['tag'] ?? '') as String).isNotEmpty) _Label(n['tag'] as String, const Color(0xFFB8860B)),
+                    if (n['rumor'] == true) const _Label('RUMOR / UNCONFIRMED', Color(0xFFD93025)),
+                  ]),
+                ),
               Text('${n['source'] ?? ''}${(n['ts'] ?? 0) != 0 && n['source'] != 'Airing schedule' ? ' · ${ago(n['ts'] as num)}' : ''}',
                   style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: p.muted)),
               const SizedBox(height: 6),
@@ -297,4 +305,16 @@ class LoginPrompt extends StatelessWidget {
       ),
     );
   }
+}
+
+class _Label extends StatelessWidget {
+  final String t;
+  final Color c;
+  const _Label(this.t, this.c);
+  @override
+  Widget build(BuildContext context) => Container(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+        decoration: BoxDecoration(borderRadius: BorderRadius.circular(6), border: Border.all(color: c)),
+        child: Text(t, style: TextStyle(color: c, fontSize: 10.5, fontWeight: FontWeight.w800, letterSpacing: .4)),
+      );
 }

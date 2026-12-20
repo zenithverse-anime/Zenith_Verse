@@ -109,7 +109,7 @@ class _DetailScreenState extends State<DetailScreen> {
             child: CustomScrollView(slivers: [
               SliverAppBar(
                 pinned: true,
-                expandedHeight: 250,
+                expandedHeight: 200,
                 backgroundColor: p.bg,
                 flexibleSpace: FlexibleSpaceBar(
                   background: Stack(fit: StackFit.expand, children: [
@@ -123,20 +123,21 @@ class _DetailScreenState extends State<DetailScreen> {
                   padding: const EdgeInsets.symmetric(horizontal: 16),
                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                     Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
-                      Transform.translate(offset: const Offset(0, -34), child: NetImage((a['imageXl'] ?? '') as String, width: 112, height: 164, radius: 14)),
+                      NetImage((a['imageXl'] ?? '') as String, width: 112, height: 168, radius: 14),
                       const SizedBox(width: 14),
                       Expanded(
                         child: Padding(
-                          padding: const EdgeInsets.only(bottom: 8),
-                          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                            Text(a['title'] as String, style: serif.copyWith(fontSize: 24, height: 1.12, color: p.ink)),
-                            if (((a['native'] ?? '') as String).isNotEmpty) Text(a['native'] as String, style: TextStyle(color: p.muted)),
+                          padding: const EdgeInsets.only(bottom: 4),
+                          child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+                            Text(a['title'] as String, maxLines: 4, overflow: TextOverflow.ellipsis, style: serif.copyWith(fontSize: 24, height: 1.15, color: p.ink)),
+                            if (((a['native'] ?? '') as String).isNotEmpty) Padding(padding: const EdgeInsets.only(top: 4), child: Text(a['native'] as String, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(color: p.muted, height: 1.3))),
                           ]),
                         ),
                       ),
                     ]),
-                    Transform.translate(
-                      offset: const Offset(0, -18),
+                    const SizedBox(height: 14),
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 18),
                       child: Wrap(spacing: 8, runSpacing: 8, children: [
                         if (a['score'] != null) Chip(label: Text('★ ${a['score']}', style: TextStyle(color: p.gold, fontWeight: FontWeight.w800))),
                         if (a['year'] != null) Chip(label: Text('${a['year']}')),
@@ -174,6 +175,22 @@ class _DetailScreenState extends State<DetailScreen> {
                           ),
                         ),
                     ]),
+                    const SizedBox(height: 18),
+                    Text('Where to watch (official)', style: serif.copyWith(fontSize: 18, color: p.ink)),
+                    const SizedBox(height: 8),
+                    if (((a['watch'] ?? []) as List).isEmpty)
+                      Text('No official streaming link is listed for this title yet. It may be unreleased or not licensed in your region. Check your local services.', style: TextStyle(color: p.muted, height: 1.4))
+                    else
+                      Wrap(spacing: 8, runSpacing: 8, children: [
+                        for (final w in ((a['watch'] as List).cast<Map>()))
+                          ActionChip(
+                            avatar: const Icon(Icons.play_circle_outline_rounded, size: 18),
+                            label: Text('${w['site']}'),
+                            onPressed: () => openLink('${w['url']}'),
+                          ),
+                      ]),
+                    if (((a['watch'] ?? []) as List).isNotEmpty)
+                      Padding(padding: const EdgeInsets.only(top: 6), child: Text('Opens the service\'s own site or app. Availability depends on your country.', style: TextStyle(color: p.muted, fontSize: 12))),
                     if (desc.isNotEmpty) ...[
                       const SizedBox(height: 22),
                       Text('Story', style: serif.copyWith(fontSize: 18, color: p.ink)),
