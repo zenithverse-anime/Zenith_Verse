@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../api.dart';
 import '../theme.dart';
 import '../widgets.dart';
+import 'account.dart';
 import 'browse.dart';
 import 'news.dart';
 import 'notifications.dart';
@@ -26,6 +27,7 @@ class HomeScreen extends StatelessWidget {
               icon: const Icon(Icons.search_rounded),
               onPressed: () => Navigator.of(context).push(slideRoute(const BrowseScreen(autofocus: true, standalone: true)))),
           const _Bell(),
+          const _Avatar(),
         ]),
       ),
       Expanded(
@@ -35,6 +37,80 @@ class HomeScreen extends StatelessWidget {
         ),
       ),
     ]);
+  }
+}
+
+class _Avatar extends StatelessWidget {
+  const _Avatar();
+  @override
+  Widget build(BuildContext context) {
+    final p = Pal.of(context);
+    return ValueListenableBuilder<int>(
+      valueListenable: Api.authChanged,
+      builder: (c, _, __) {
+        final u = Api.user;
+        final pic = (u?['avatar'] ?? '') as String;
+        final name = ((u?['displayName'] ?? u?['username'] ?? '') as String);
+        return Padding(
+          padding: const EdgeInsets.only(left: 2, right: 8),
+          child: InkWell(
+            customBorder: const CircleBorder(),
+            onTap: () => Api.loggedIn ? Navigator.of(c).push(slideRoute(const AccountScreen())) : openAuth(c),
+            child: Container(
+              width: 40,
+              height: 40,
+              decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: p.line, width: 2), color: p.panel),
+              clipBehavior: Clip.antiAlias,
+              child: pic.isNotEmpty
+                  ? NetImage(pic, width: 40, height: 40)
+                  : Center(child: name.isEmpty ? Icon(Icons.person_outline_rounded, color: p.ink, size: 22) : Text(name[0].toUpperCase(), style: TextStyle(color: p.ink, fontWeight: FontWeight.w800))),
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _Recents extends StatelessWidget {
+  const _Recents();
+  @override
+  Widget build(BuildContext context) {
+    final p = Pal.of(context);
+    return ValueListenableBuilder<List<Map<String, dynamic>>>(
+      valueListenable: Api.recent,
+      builder: (c, list, _) {
+        if (list.isEmpty) return const SizedBox.shrink();
+        return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 22, 8, 6),
+            child: Row(children: [
+              Expanded(child: Text('Recents', style: serif.copyWith(fontSize: 22, color: p.ink))),
+              TextButton(onPressed: Api.clearRecent, child: Text('Clear', style: TextStyle(color: p.muted, fontWeight: FontWeight.w700))),
+            ]),
+          ),
+          for (final e in list.take(4))
+            InkWell(
+              onTap: () => openAnime(c, e['id'] as int, title: e['title'] as String?),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 7),
+                child: Row(children: [
+                  NetImage((e['image'] ?? '') as String, width: 56, height: 78, radius: 10),
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Text((e['title'] ?? '') as String, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(color: p.ink, fontSize: 16, fontWeight: FontWeight.w600)),
+                      const SizedBox(height: 2),
+                      Text('Viewed recently', style: TextStyle(color: p.muted, fontSize: 13)),
+                    ]),
+                  ),
+                  Icon(Icons.chevron_right_rounded, color: p.muted),
+                ]),
+              ),
+            ),
+        ]);
+      },
+    );
   }
 }
 
@@ -123,6 +199,7 @@ class _HomeBodyState extends State<_HomeBody> {
           ),
           SectionTitle('What the universe is watching', onMore: () => Navigator.of(context).push(slideRoute(const BrowseScreen(category: 'trending', standalone: true)))),
           PosterRow(_l('trending')),
+          const _Recents(),
           if (_l('airing').isNotEmpty) ...[
             SectionTitle('Airing now', onMore: () => Navigator.of(context).push(slideRoute(const ScheduleScreen()))),
             PosterRow(_l('airing')),

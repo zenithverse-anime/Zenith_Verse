@@ -34,6 +34,19 @@ class Api {
   static final authChanged = ValueNotifier<int>(0);
   static final listChanged = ValueNotifier<int>(0);
   static final unread = ValueNotifier<int>(0);
+  static final recent = ValueNotifier<List<Map<String, dynamic>>>([]);
+
+  static void addRecent(int id, String title, String image) {
+    final l = recent.value.where((e) => e['id'] != id).toList();
+    l.insert(0, {'id': id, 'title': title, 'image': image});
+    recent.value = l.take(12).toList();
+    prefs.setString('recent', jsonEncode(recent.value));
+  }
+
+  static void clearRecent() {
+    recent.value = [];
+    prefs.remove('recent');
+  }
 
   static bool get loggedIn => token != null && user != null;
 
@@ -59,6 +72,10 @@ class Api {
       }
     }
     if (user == null) token = null;
+    try {
+      final r = prefs.getString('recent');
+      if (r != null) recent.value = (jsonDecode(r) as List).cast<Map>().map((e) => e.cast<String, dynamic>()).toList();
+    } catch (_) {}
     themeMode.value = const {
           'light': ThemeMode.light,
           'dark': ThemeMode.dark,

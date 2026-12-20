@@ -1,3 +1,6 @@
+## Build 25
+- Profile picture (top right of Home), Recents list, and a glass mini bar above the navigation ("Continue where you left off") as in the reference screenshot.
+
 ## Build 24
 - Frosted-glass floating navigation bar (content scrolls behind it) and glass info panels on the home banner cards.
 

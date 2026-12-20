@@ -95,6 +95,7 @@ class _DetailScreenState extends State<DetailScreen> {
           }
           final reviews = ((a['reviews'] ?? []) as List).cast<Map<String, dynamic>>();
           final desc = (a['description'] ?? '') as String;
+          WidgetsBinding.instance.addPostFrameCallback((_) => Api.addRecent(a['id'] as int, (a['title'] ?? '') as String, (a['image'] ?? '') as String));
           final facts = <List<String>>[
             ['Format', '${a['format'] ?? ''}'],
             ['Episodes', '${a['episodes'] ?? '?'}'],
