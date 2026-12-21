@@ -131,7 +131,7 @@ class _NewsScreenState extends State<NewsScreen> {
       ]),
     );
     if (_items.isEmpty && !_loading && _error == null) {
-      body = Center(child: Padding(padding: const EdgeInsets.all(32), child: Text(_topic.isEmpty ? 'No stories yet. Pull down to refresh.' : 'No "${_topics[_topic]}" stories right now. Check back soon.', textAlign: TextAlign.center, style: TextStyle(color: p.muted))));
+      body = Center(child: Padding(padding: const EdgeInsets.all(32), child: Text(_topic.isEmpty ? 'No stories yet. Pull down to refresh.' : 'No "$_topic" stories right now. Check back soon.', textAlign: TextAlign.center, style: TextStyle(color: p.muted))));
     }
     final content = MaxWidth(width: 1300, child: Column(children: [chips, Expanded(child: body)]));
     return Scaffold(
