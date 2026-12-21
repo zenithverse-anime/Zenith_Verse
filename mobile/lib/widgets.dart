@@ -2,6 +2,7 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import 'api.dart';
 import 'screens/detail.dart';
 import 'screens/news.dart';
 import 'theme.dart';
@@ -18,6 +19,25 @@ Route<T> slideRoute<T>(Widget page) => PageRouteBuilder<T>(
         ),
       ),
     );
+
+bool _randomBusy = false;
+
+/// Picks a random anime (optionally inside one genre) and opens it. The server keeps a ready pool, so this answers almost at once.
+Future<void> pickRandom(BuildContext c, {String? genre}) async {
+  if (_randomBusy) return;
+  _randomBusy = true;
+  try {
+    final d = await Api.get('/api/v1/random${genre != null ? '?genre=${Uri.encodeQueryComponent(genre)}' : ''}');
+    final a = (d['anime'] as Map).cast<String, dynamic>();
+    if (c.mounted) openAnime(c, a['id'] as int, title: a['title'] as String?);
+  } on ApiError catch (e) {
+    if (c.mounted) toast(c, e.message);
+  } catch (_) {
+    if (c.mounted) toast(c, 'Could not pick one. Please try again.');
+  } finally {
+    _randomBusy = false;
+  }
+}
 
 void openAnime(BuildContext c, int id, {String? title}) => Navigator.of(c).push(slideRoute(DetailScreen(id: id, title: title)));
 void openNews(BuildContext c, String key) => Navigator.of(c).push(slideRoute(ArticleScreen(newsKey: key)));
@@ -221,13 +241,35 @@ class ErrorView extends StatelessWidget {
   }
 }
 
-class Skeleton extends StatelessWidget {
+/// Grey placeholder that gently pulses while content loads.
+class Skeleton extends StatefulWidget {
   final double? width, height;
   final double radius;
   const Skeleton({super.key, this.width, this.height, this.radius = 14});
   @override
-  Widget build(BuildContext context) =>
-      Container(width: width, height: height, decoration: BoxDecoration(color: Pal.of(context).soft, borderRadius: BorderRadius.circular(radius)));
+  State<Skeleton> createState() => _SkeletonState();
+}
+
+class _SkeletonState extends State<Skeleton> with SingleTickerProviderStateMixin {
+  late final AnimationController _c = AnimationController(vsync: this, duration: const Duration(milliseconds: 1100))..repeat(reverse: true);
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = Pal.of(context);
+    return AnimatedBuilder(
+      animation: _c,
+      builder: (_, __) => Container(
+        width: widget.width,
+        height: widget.height,
+        decoration: BoxDecoration(color: Color.lerp(p.soft, p.line, Curves.easeInOut.transform(_c.value)), borderRadius: BorderRadius.circular(widget.radius)),
+      ),
+    );
+  }
 }
 
 class ListSkeleton extends StatelessWidget {
@@ -280,7 +322,13 @@ class _AsyncViewState extends State<AsyncView> {
         builder: (c, snap) {
           if (snap.connectionState != ConnectionState.done) return widget.skeleton;
           if (snap.hasError) return ErrorView(snap.error.toString(), _refresh);
-          return RefreshIndicator(onRefresh: _refresh, child: widget.builder(c, snap.data!));
+          return TweenAnimationBuilder<double>(
+            tween: Tween(begin: 0, end: 1),
+            duration: const Duration(milliseconds: 350),
+            curve: Curves.easeOut,
+            builder: (_, v, child) => Opacity(opacity: v, child: Transform.translate(offset: Offset(0, 12 * (1 - v)), child: child)),
+            child: RefreshIndicator(onRefresh: _refresh, child: widget.builder(c, snap.data!)),
+          );
         },
       );
 }

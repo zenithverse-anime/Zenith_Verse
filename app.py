@@ -10,6 +10,11 @@ import requests
 from flask import Flask, request, redirect, url_for, session, flash, render_template_string, abort, jsonify, g, Response
 from markupsafe import Markup, escape
 from werkzeug.security import generate_password_hash, check_password_hash
+
+def hash_pw(pw):
+    """scrypt with the 16384 cost (the recommended minimum): about half the work of the library default, so sign-up and login feel instant.
+    Older hashes keep working because every hash stores its own settings."""
+    return generate_password_hash(pw, method="scrypt:16384:8:1")
 from werkzeug.utils import secure_filename
 
 ROOT = Path(__file__).resolve().parent
@@ -137,6 +142,12 @@ CREATE TABLE IF NOT EXISTS news (
  image TEXT,
  created_at TEXT DEFAULT CURRENT_TIMESTAMP
 );
+CREATE TABLE IF NOT EXISTS site_settings (k TEXT PRIMARY KEY, v TEXT NOT NULL DEFAULT '');
+CREATE TABLE IF NOT EXISTS featured (
+ anime_id INTEGER PRIMARY KEY, title TEXT NOT NULL DEFAULT '', note TEXT NOT NULL DEFAULT '',
+ position INTEGER NOT NULL DEFAULT 0, published INTEGER NOT NULL DEFAULT 1, created_at TEXT DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TABLE IF NOT EXISTS hidden_anime (anime_id INTEGER PRIMARY KEY, title TEXT NOT NULL DEFAULT '', created_at TEXT DEFAULT CURRENT_TIMESTAMP);
 CREATE TABLE IF NOT EXISTS visits (
  id INTEGER PRIMARY KEY AUTOINCREMENT,
  day TEXT NOT NULL,
@@ -211,6 +222,36 @@ def safe_db(fn, default=None):
         app.logger.exception("database read failed (page continues without it)")
         return default
 
+_set_cache = {"t": 0, "v": {}}
+
+def get_settings():
+    """Owner-editable site settings (announcement, hidden genres ...). Cached for 30 seconds."""
+    if time.time() - _set_cache["t"] > 30:
+        rows = safe_db(lambda c: c.execute("SELECT k,v FROM site_settings").fetchall(), None)
+        if rows is not None:
+            _set_cache["v"] = {r["k"]: r["v"] for r in rows}
+        _set_cache["t"] = time.time()
+    return _set_cache["v"]
+
+def set_setting(k, v):
+    with db() as c:
+        c.execute("INSERT INTO site_settings(k,v) VALUES(?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v", (k, str(v)))
+    _set_cache["t"] = 0
+
+_hid_cache = {"t": 0, "v": frozenset()}
+
+def hidden_ids():
+    if time.time() - _hid_cache["t"] > 30:
+        rows = safe_db(lambda c: c.execute("SELECT anime_id FROM hidden_anime").fetchall(), None)
+        if rows is not None:
+            _hid_cache["v"] = frozenset(r["anime_id"] for r in rows)
+        _hid_cache["t"] = time.time()
+    return _hid_cache["v"]
+
+def unhidden(items):
+    h = hidden_ids()
+    return [m for m in items if m and m.get("id") not in h] if h else items
+
 def init_db():
     with db() as conn:
         conn.executescript(SCHEMA)
@@ -221,13 +262,18 @@ def init_db():
         ucols = [r["name"] for r in conn.execute("PRAGMA table_info(users)")]
         for col, ddl in (("google_sub", "TEXT"), ("email_verified", "INTEGER NOT NULL DEFAULT 0"),
                          ("picture_url", "TEXT DEFAULT ''"), ("display_name", "TEXT DEFAULT ''"),
-                         ("instagram", "TEXT DEFAULT ''"), ("youtube", "TEXT DEFAULT ''"), ("location", "TEXT DEFAULT ''")):
+                         ("instagram", "TEXT DEFAULT ''"), ("youtube", "TEXT DEFAULT ''"), ("location", "TEXT DEFAULT ''"),
+                         ("banned", "INTEGER NOT NULL DEFAULT 0")):
             if col not in ucols:
                 conn.execute("ALTER TABLE users ADD COLUMN %s %s" % (col, ddl))
         conn.execute("CREATE TABLE IF NOT EXISTS email_codes (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, "
                      "purpose TEXT NOT NULL, code_hash TEXT NOT NULL, expires REAL NOT NULL, attempts INTEGER NOT NULL DEFAULT 0, "
                      "new_email TEXT DEFAULT '')")
         conn.execute("CREATE INDEX IF NOT EXISTS idx_users_google ON users(google_sub)")
+        ncols = [r["name"] for r in conn.execute("PRAGMA table_info(news)")]
+        for col, ddl in (("published", "INTEGER NOT NULL DEFAULT 1"), ("category", "TEXT NOT NULL DEFAULT ''")):
+            if col not in ncols:
+                conn.execute("ALTER TABLE news ADD COLUMN %s %s" % (col, ddl))
 
 def login_required(fn):
     @wraps(fn)
@@ -670,7 +716,10 @@ CATEGORIES = {
     "upcoming": {"label": "Upcoming", "icon": _ico("calendar"), "sort": "POPULARITY_DESC", "status": "NOT_YET_RELEASED"},
 }
 # "Isekai" is a tag on the data source, not a genre; it is searched as a tag but shown like any other genre.
-TAG_GENRES = {"Isekai": "Isekai"}
+MORE_GENRES = ["Shounen", "Seinen", "Shoujo", "Josei", "School", "Military", "Historical", "Martial Arts", "Super Power", "Vampire",
+               "Samurai", "Space", "Parody", "Cyberpunk", "Time Manipulation", "Survival", "Reincarnation", "Magic", "Demons",
+               "Iyashikei", "Post-Apocalyptic", "Detective", "Ninja", "Video Games", "Gods"]
+TAG_GENRES = {"Isekai": "Isekai", **{g: g for g in MORE_GENRES}}
 FORMATS = {"TV": "TV series", "MOVIE": "Movie", "OVA": "OVA", "ONA": "ONA (web)", "SPECIAL": "Special"}
 STATUSES = {"RELEASING": "Airing now", "FINISHED": "Finished", "NOT_YET_RELEASED": "Upcoming"}
 SORTS = {"POPULARITY_DESC": "Most popular", "TRENDING_DESC": "Trending", "SCORE_DESC": "Highest rated",
@@ -678,7 +727,13 @@ SORTS = {"POPULARITY_DESC": "Most popular", "TRENDING_DESC": "Trending", "SCORE_
 GENRES = ["Action", "Adventure", "Comedy", "Drama", "Fantasy", "Horror", "Isekai", "Mahou Shoujo", "Mecha",
           "Music", "Mystery", "Psychological", "Romance", "Sci-Fi", "Slice of Life", "Sports",
           "Supernatural", "Thriller"]
+ALL_GENRES = GENRES + MORE_GENRES
 PER_PAGE = 30
+
+def active_genres(base=None):
+    """The genres people can pick. The owner can switch genres off in the dashboard."""
+    off = {x for x in (get_settings().get("genres_off") or "").split("|") if x}
+    return [g for g in (base or ALL_GENRES) if g not in off]
 # Each genre gets its own colour pair; the site re-themes itself when a genre is opened.
 GENRE_COLORS = {
     "Action": ("#ef4444", "#f97316"), "Adventure": ("#10b981", "#84cc16"), "Comedy": ("#f59e0b", "#fbbf24"),
@@ -836,7 +891,7 @@ def browse_anime(category="trending", genre=None, search=None, page=1, per_page=
         args.append("seasonYear: %d" % year)
     if genre in TAG_GENRES:
         decl.append("$tag: String"); args.append("tag: $tag"); variables["tag"] = TAG_GENRES[genre]
-    elif genre in GENRES:
+    elif genre in ALL_GENRES:
         decl.append("$genre: String"); args.append("genre: $genre"); variables["genre"] = genre
     query = """
     query (%s) {
@@ -846,7 +901,7 @@ def browse_anime(category="trending", genre=None, search=None, page=1, per_page=
       }
     }""" % (", ".join(decl), ", ".join(args), CARD_FIELDS)
     data = anilist(query, variables)["Page"]
-    return data["media"], bool(data["pageInfo"]["hasNextPage"])
+    return unhidden(data["media"]), bool(data["pageInfo"]["hasNextPage"])
 
 def suggest_anime(term):
     media, _ = browse_anime(search=term, per_page=8)
@@ -894,7 +949,7 @@ def get_anime(anime_id):
       }
     }"""
     anime = anilist(query, {"id": anime_id})["Media"]
-    if anime.get("isAdult") or any(g in BLOCKED_GENRES for g in anime.get("genres") or []):
+    if anime.get("isAdult") or any(g in BLOCKED_GENRES for g in anime.get("genres") or []) or anime_id in hidden_ids():
         raise LookupError("blocked")
     return anime
 
@@ -1383,6 +1438,10 @@ html{touch-action:manipulation}
 @media(max-width:420px){.hright a[href^="/profile/"]:not(:has(img)){display:none}}
 
 /* ---------- build 10 ---------- */
+.admtabs{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:4px 0 18px}.admtabs a{padding:8px 14px;border:1px solid var(--line);border-radius:999px;font-weight:600;font-size:.9rem}
+.admtabs a.on{background:var(--ink);color:var(--bg)}.admtabs form{margin-left:auto}.admtabs button{padding:7px 14px}
+.admgrid{display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(280px,1fr))}.admrow{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line)}
+.admrow>span{flex:1 1 200px;min-width:0;overflow-wrap:anywhere}.admrow form{display:inline}.admrow input,.admrow select{width:auto;max-width:100%}.tagoff{opacity:.55}
 .ownerbadge{display:inline-block;background:var(--grad);color:#fff;border-radius:20px;padding:1px 9px;font:700 .68rem var(--display);letter-spacing:.04em;vertical-align:middle;margin-left:4px}
 .socials{display:flex;gap:10px;flex-wrap:wrap;justify-content:center;margin:12px 0 8px}.socials.col{flex-direction:column;align-items:stretch}
 .socials a{display:inline-flex;align-items:center;justify-content:center;background:#171724;border:1px solid var(--line);color:#f1eef8;border-radius:30px;padding:9px 18px;font-weight:600;font-size:.92rem}
@@ -1715,7 +1774,7 @@ img{max-width:100%;height:auto}
 <p class="msec">More</p>
 <a class="mrow" href="{{ url_for('feedback') }}">{{ ico("chat") }}<span>Feedback</span><i>&rsaquo;</i></a>
 <a class="mrow" href="{{ url_for('about') }}">{{ ico("info") }}<span>About</span><i>&rsaquo;</i></a>
-{% if is_admin() %}<a class="mrow" href="{{ url_for('admin') }}">{{ ico("shield") }}<span>Dashboard</span><i>&rsaquo;</i></a>{% endif %}
+{% if owner_name() %}<a class="mrow" href="{{ url_for('owner_login') }}">{{ ico("shield") }}<span>Owner dashboard</span><i>&rsaquo;</i></a>{% endif %}
 {% if session.get('user_id') %}<a class="mrow" href="{{ url_for('logout') }}">{{ ico("menu") }}<span>Log out</span><i>&rsaquo;</i></a>{% endif %}
 {% if apk_url() %}<p class="msec">Android app</p><div class="socials"><a href="{{ apk_url() }}" rel="noopener"><span>Download the APK</span></a></div>{% endif %}{% if socials() %}<p class="msec">Follow us</p><div class="socials">{% for n,u in socials() %}<a class="soc-{{ n|lower }}" href="{{ u }}" target="_blank" rel="noopener noreferrer me">{{ social_icon(n) }}<span>{{ n }}</span></a>{% endfor %}</div>{% endif %}
 <div class="themepick" role="group" aria-label="Appearance"><span>{{ ico("palette") }} Appearance</span><div><button type="button" data-theme="paper">Light</button><button type="button" data-theme="dark">Dark</button><button type="button" data-theme="auto">Auto</button></div></div>
@@ -1737,8 +1796,8 @@ if('serviceWorker' in navigator){window.addEventListener('load',function(){navig
 <div class="suggest" id="suggest" role="listbox"></div></div>
 <button class="closesearch" id="closeSearch" type="button" aria-label="Close search">×</button></div>
 <button class="totop" id="toTop" type="button" aria-label="Back to top">&uarr;</button>
-<main class="wrap">{% with messages=get_flashed_messages() %}{% for m in messages %}<div class="flash">{{ m }}</div>{% endfor %}{% endwith %}{{ content|safe }}</main>
-<footer>Zenith Verse · Discover. Track. Review. Connect.<div class="socials" aria-label="Follow us">{% for n,u in socials() %}<a class="soc-{{ n|lower }}" href="{{ u }}" target="_blank" rel="noopener noreferrer me">{{ social_icon(n) }}<span>{{ n }}</span></a>{% endfor %}</div><small>{% if apk_url() %}<a href="{{ apk_url() }}" rel="noopener">Get the Android app</a> · {% endif %}<a href="{{ url_for('about') }}">About</a> · <a href="{{ url_for('privacy') }}">Privacy</a> · <a href="{{ url_for('feedback') }}">Feedback</a>{% if is_admin() %} · <a href="{{ url_for('admin') }}">Dashboard</a>{% endif %} · We do not host video.</small></footer><script>
+<main class="wrap">{% if announcement() %}<div class="flash annc">{% if announcement().link %}<a href="{{ announcement().link }}" target="_blank" rel="noopener noreferrer">{{ announcement().text }}</a>{% else %}{{ announcement().text }}{% endif %}</div>{% endif %}{% with messages=get_flashed_messages() %}{% for m in messages %}<div class="flash">{{ m }}</div>{% endfor %}{% endwith %}{{ content|safe }}</main>
+<footer>Zenith Verse · Discover. Track. Review. Connect.<div class="socials" aria-label="Follow us">{% for n,u in socials() %}<a class="soc-{{ n|lower }}" href="{{ u }}" target="_blank" rel="noopener noreferrer me">{{ social_icon(n) }}<span>{{ n }}</span></a>{% endfor %}</div><small>{% if apk_url() %}<a href="{{ apk_url() }}" rel="noopener">Get the Android app</a> · {% endif %}<a href="{{ url_for('about') }}">About</a> · <a href="{{ url_for('privacy') }}">Privacy</a> · <a href="{{ url_for('feedback') }}">Feedback</a>{% if owner_name() %} · <a href="{{ url_for('owner_login') }}">Owner</a>{% endif %} · We do not host video.</small></footer><script>
 (function(){
   var q=document.getElementById('q'), box=document.getElementById('suggest');
   if(q&&box){
@@ -1921,7 +1980,7 @@ def browse_args():
     cat = request.args.get("cat", "trending")
     cat = cat if cat in CATEGORIES else "trending"
     genre = request.args.get("genre")
-    genre = genre if genre in GENRES else None
+    genre = genre if genre in ALL_GENRES else None
     try:
         pg = max(1, min(int(request.args.get("page", 1)), 200))
     except ValueError:
@@ -2070,7 +2129,7 @@ def list_view():
     </section>
     """
     return page(heading, template, theme=genre, term=term, items=items, error=error, cat=cat, genre=genre,
-                has_next=has_next, heading=heading, cats=CATEGORIES, genres=GENRES, qs=qs, cards=cards_html(items),
+                has_next=has_next, heading=heading, cats=CATEGORIES, genres=active_genres(), qs=qs, cards=cards_html(items),
                 season=season, year=year, season_nav=season_nav, seasons=SEASONS, audio=audio, fa=fa, formats=FORMATS, statuses=STATUSES, sorts=SORTS, years=years, active_filters=active_filters, hindi_note=hindi_registry().get('note', ''))
 
 HOME_TEMPLATE = r"""
@@ -2383,7 +2442,7 @@ def feed_news(wait=False):
     return _news["items"] or []
 
 def own_news(limit=30):
-    rows = safe_db(lambda c: c.execute("SELECT id,title,body,link,image,created_at FROM news ORDER BY id DESC LIMIT ?", (limit,)).fetchall(), [])
+    rows = safe_db(lambda c: c.execute("SELECT id,title,body,link,image,created_at,category FROM news WHERE published=1 ORDER BY id DESC LIMIT ?", (limit,)).fetchall(), [])
     out = []
     for r in rows:
         try:
@@ -2392,7 +2451,8 @@ def own_news(limit=30):
             ts = 0
         out.append({"id": r["id"], "key": "o%d" % r["id"], "title": r["title"], "summary": _plain(r["body"], 190),
                     "body": [p.strip() for p in r["body"].split("\n") if p.strip()], "link": r["link"] or "",
-                    "image": r["image"] or "", "source": "Zenith Verse", "author": "Zenith Verse Team", "ts": ts, "own": True})
+                    "image": r["image"] or "", "source": "Zenith Verse", "author": "Zenith Verse Team", "ts": ts, "own": True,
+                    "category": r["category"] or ""})
     return out
 
 def _anime_name(m):
@@ -2430,9 +2490,50 @@ def auto_news(limit=12):
         pass
     return out[:limit]
 
+_extra_news = {"t": 0, "v": []}
+
+def auto_news_extra():
+    """More stories from the anime data itself: trailers, movies and new seasons. Cached 30 minutes; never raises."""
+    if _extra_news["v"] and time.time() - _extra_news["t"] < 1800:
+        return _extra_news["v"]
+    f = "id title { romaji english } bannerImage coverImage { extraLarge large } description(asHtml: false) format status season seasonYear"
+    q = """query (%s) {
+      tl: Page(page: 1, perPage: 10) { media(%s, sort: [TRENDING_DESC], status_in: [RELEASING, NOT_YET_RELEASED]) { %s trailer { id site } } }
+      mvu: Page(page: 1, perPage: 6) { media(%s, format: MOVIE, status: NOT_YET_RELEASED, sort: [POPULARITY_DESC]) { %s } }
+      mvn: Page(page: 1, perPage: 4) { media(%s, format: MOVIE, status: FINISHED, sort: [START_DATE_DESC]) { %s } }
+      ns: Page(page: 1, perPage: 14) { media(%s, format: TV, status: NOT_YET_RELEASED, sort: [POPULARITY_DESC]) { %s relations { edges { relationType } } } }
+    }""" % (BLOCK_DECL, BASE_ARGS, f, BASE_ARGS, f, BASE_ARGS, f, BASE_ARGS, f)
+    out, now = [], time.time()
+    try:
+        d = anilist(q, BLOCK_VARS)
+    except Exception:
+        return _extra_news["v"]
+    def add(kind, m, title, summary, source, age):
+        if m["id"] in hidden_ids():
+            return
+        out.append({"key": "%s%d" % (kind, m["id"]), "title": title, "summary": summary, "image": _anime_pic(m), "link": "", "source": source,
+                    "ts": now - age - len(out), "own": False, "internal": True})
+    try:
+        for m in d["tl"]["media"]:
+            t = m.get("trailer") or {}
+            if t.get("site") == "youtube" and t.get("id"):
+                add("tl", m, "Watch the trailer for %s" % _anime_name(m), _plain(m.get("description"), 150) or "A new trailer is out.", "Trailers", 1800)
+        for m in d["mvu"]["media"]:
+            add("mv", m, "%s movie is coming" % _anime_name(m), _plain(m.get("description"), 150), "Movies", 5400)
+        for m in d["mvn"]["media"]:
+            add("mv", m, "%s movie is out now" % _anime_name(m), _plain(m.get("description"), 150), "Movies", 9000)
+        for m in d["ns"]["media"]:
+            if any(e["relationType"] == "PREQUEL" for e in m["relations"]["edges"]):
+                add("ns", m, "%s: a new season is on the way" % _anime_name(m), _plain(m.get("description"), 150), "New seasons", 3600)
+    except Exception:
+        app.logger.exception("extra news failed (ignored)")
+        return _extra_news["v"]
+    _extra_news["v"], _extra_news["t"] = out, time.time()
+    return out
+
 def _auto_article(key):
     """Builds the full article for a site-generated story from the anime's data."""
-    m = re.fullmatch(r"(air|up|tr)(\d{1,9})", key)
+    m = re.fullmatch(r"(air|up|tr|tl|mv|ns)(\d{1,9})", key)
     if not m:
         return None
     kind, aid = m.group(1), int(m.group(2))
@@ -2466,6 +2567,15 @@ def _auto_article(key):
     elif kind == "up":
         title = "%s is coming soon" % name
         paras.append("%s has not aired yet. Add it to your list so you do not miss the premiere." % name)
+    elif kind == "tl":
+        title = "Watch the trailer for %s" % name
+        paras.append("The official trailer for %s is on its page. Open the anime to watch it inside the app." % name)
+    elif kind == "mv":
+        title = "%s: movie news" % name
+        paras.append("%s is a movie. Open the page to see its release date, rating and where it streams officially." % name)
+    elif kind == "ns":
+        title = "%s: a new season is on the way" % name
+        paras.append("A new season of %s has been announced. Add it to your list to follow its release." % name)
     else:
         title = "%s is trending right now" % name
         paras.append("%s is one of the most-watched anime at the moment, with %s fans following it." % (name, "{:,}".format(a.get("popularity") or 0)))
@@ -2474,7 +2584,7 @@ def _auto_article(key):
         paras.append("About the story: " + desc)
     if facts:
         paras.append("Quick facts: " + "; ".join(facts) + ".")
-    return {"key": key, "title": title, "summary": _plain(a.get("description"), 160), "body": paras, "image": _anime_pic(a), "link": "", "source": {"air": "Airing schedule", "up": "Coming soon", "tr": "Trending"}[kind],
+    return {"key": key, "title": title, "summary": _plain(a.get("description"), 160), "body": paras, "image": _anime_pic(a), "link": "", "source": {"tl": "Trailers", "mv": "Movies", "ns": "New seasons", "air": "Airing schedule", "up": "Coming soon", "tr": "Trending"}[kind],
             "author": "Zenith Verse Desk", "ts": when, "own": False, "internal": True, "anime_id": aid}
 
 def find_news(key):
@@ -2523,11 +2633,19 @@ def ncards(items):
 
 @app.route("/news")
 def news_page():
-    items = all_news(30, wait=True)
+    cat = request.args.get("cat", "")
+    items = news_pool(wait=True)
+    if cat in NEWS_CATS:
+        items = [n for n in items if cat in news_cats(n)]
+    else:
+        cat = ""
+    items = items[:48]
     return page("Anime news", NEWS_CARDS + """
     <section class="genre-hero"><p class="eyebrow-s">LATEST</p><h1>Anime <em>news</em></h1>
       <p class="muted">Headlines from around the anime world. Tap any story to read it here.</p></section>
-    {% if is_admin() %}<details class="filters"><summary>{{ ico('plus') }} Write a news post</summary>
+    <div class="chips" style="margin-bottom:14px"><a class="chip {{ '' if cat else 'on' }}" href="{{ url_for('news_page') }}">All</a>{% for c in cats %}<a class="chip {{ 'on' if c == cat else '' }}" href="{{ url_for('news_page', cat=c) }}">{{ c }}</a>{% endfor %}</div>
+    {% if is_admin() %}<p><a class="btn ghost" href="{{ url_for('admin_news') }}">Manage news posts</a></p>{% endif %}
+    {% if False %}<details class="filters"><summary>{{ ico('plus') }} Write a news post</summary>
       <form method="post" action="{{ url_for('news_add') }}" class="fgrid" style="display:block;padding-bottom:16px">
         <label>Title<input name="title" maxlength="140" required></label>
         <label>Story<textarea name="body" maxlength="5000" required></textarea></label>
@@ -2537,7 +2655,7 @@ def news_page():
     {% if is_admin() %}<p class="muted" style="font-size:.8rem">Feed status (owner only): {% for k,v in status.items() %}<b>{{ k }}</b> — {{ v }}{% if not loop.last %} · {% endif %}{% else %}not checked yet, reload in a minute{% endfor %}</p>{% endif %}
     {% if items %}<div class="ngrid">{% for n in items %}{{ ncard(n) }}{% endfor %}</div>
     {% else %}<div class="panel"><h2>News is taking a break</h2><p class="muted">Headlines could not load right now. Please check again in a few minutes.</p></div>{% endif %}
-    """, items=items, status=_news["status"], desc="Latest anime news and updates on Zenith Verse.")
+    """, items=items, status=_news["status"], cat=cat, cats=NEWS_CATS, desc="Latest anime news and updates on Zenith Verse.")
 
 def _https_or_empty(v):
     v = (v or "").strip()
@@ -2753,6 +2871,10 @@ def anime_detail(anime_id):
         saved = bool(session.get("user_id") and conn.execute(
             "SELECT 1 FROM watchlist WHERE user_id=? AND anime_id=?", (session.get("user_id"), anime_id)).fetchone())
     seasons_row, related_row = get_season_rows(anime)
+    try:
+        more = _related_json(anime_id)
+    except Exception:
+        more = {"upcoming": [], "extras": [], "similar": [], "sameGenre": [], "genres": []}
     template = """
     <section class="hero">{% if anime.bannerImage %}<div class="hbanner" style="background-image:url('{{ anime.bannerImage }}')"></div>{% endif %}<img src="{{ anime.coverImage.extraLarge or anime.coverImage.large }}" alt="Anime poster"><div>
       <p class="badge">{{ anime.format or 'ANIME' }} · {{ season_label(anime)|upper }}</p>
@@ -2782,6 +2904,7 @@ def anime_detail(anime_id):
       {% if seasons_row %}<p class="muted">All seasons of this series</p><div class="rail small">{% for r in seasons_row %}<a class="relcard {{ 'here' if r.here else '' }}" href="{{ url_for('anime_detail', anime_id=r.id) }}"><img src="{{ r.img }}" alt="" loading="lazy"><b>{{ r.title }}</b><small>{{ r.label }}{% if r.here %} · you are here{% endif %}</small></a>{% endfor %}</div>{% endif %}
       {% if related_row %}<p class="muted">Related</p><div class="rail small">{% for r in related_row %}<a class="relcard" href="{{ url_for('anime_detail', anime_id=r.id) }}"><img src="{{ r.img }}" alt="" loading="lazy"><b>{{ r.title }}</b><small>{{ r.label }}</small></a>{% endfor %}</div>{% endif %}
     </section>{% endif %}
+    {% for title, key in (('Upcoming and next seasons', 'upcoming'), ('OVAs, movies and specials', 'extras'), ('Similar anime', 'similar'), ('More ' + (more.genres[0] if more.genres else 'anime') + ' anime', 'sameGenre')) %}{% if more[key] %}<section class="panel"><h2>{{ title }}</h2><div class="rail small">{% for r in more[key] %}<a class="relcard" href="{{ url_for('anime_detail', anime_id=r.id) }}"><img src="{{ r.image }}" alt="" loading="lazy"><b>{{ r.title }}</b><small>{{ r.relation or r.format }}{% if r.year %} · {{ r.year }}{% endif %}</small></a>{% endfor %}</div></section>{% endif %}{% endfor %}
     <section class="panel" id="watch"><h2>Where to watch</h2>
       <div class="langtabs" role="tablist">
         <button type="button" class="ltab on" data-lang="original" role="tab">🇯🇵 Original <small>Japanese + subtitles</small> <span class="cnt">{{ orig_links|length + official|length }}</span></button>
@@ -2818,7 +2941,7 @@ def anime_detail(anime_id):
     return page(anime["title"]["english"] or anime["title"]["romaji"], template,
                 desc=re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", anime.get("description") or ""))[:155].strip() or None,
                 og_image=(anime.get("coverImage") or {}).get("extraLarge"),
-                anime=anime, reviews=reviews, comments=comments, avg=avg, saved=saved, seasons_row=seasons_row, related_row=related_row,
+                anime=anime, reviews=reviews, comments=comments, avg=avg, saved=saved, seasons_row=seasons_row, related_row=related_row, more=more,
                 hindi_entry=bool(hindi_entry(anime)), hindi_link=hindi_url(anime), hindi_platform=hindi_registry().get('platform', ''), hindi_updated=hindi_registry().get('updated', ''),
                 orig_links=[l for l in links if l["language"] != "hindi"], hindi_links=[l for l in links if l["language"] == "hindi"],
                 official=[{"site": x["site"], "url": x["url"]} for x in (anime.get("externalLinks") or []) if x.get("type") == "STREAMING"],
@@ -2850,7 +2973,7 @@ def register():
                     # The users table still has an email column from the first version; no real email is
                     # collected any more, so a unique placeholder is stored there.
                     cur = conn.execute("INSERT INTO users(username,email,password_hash,is_verified) VALUES(?,?,?,1)",
-                        (username, username.lower() + "@users.invalid", generate_password_hash(password)))
+                        (username, username.lower() + "@users.invalid", hash_pw(password)))
                     user_id = cur.lastrowid
                 rate_hit("signup", ip)
                 session.clear(); session["user_id"] = user_id; session["username"] = username; session["avatar"] = ""
@@ -2882,11 +3005,14 @@ def login():
         else:
             with db() as conn:
                 user = conn.execute("SELECT * FROM users WHERE lower(username)=lower(?)", (username,)).fetchone()
-            if user and check_password_hash(user["password_hash"], password):
+            if user and user["banned"]:
+                flash("This account has been suspended.")
+            elif user and check_password_hash(user["password_hash"], password):
                 session.clear(); session["user_id"] = user["id"]; session["username"] = user["username"]; session["avatar"] = user["avatar"]
                 return redirect(url_for("home"))
-            rate_hit("loginfail", ukey); rate_hit("loginfail_ip", ip)
-            flash("Incorrect username or password.")
+            if not (user and user["banned"]):
+                rate_hit("loginfail", ukey); rate_hit("loginfail_ip", ip)
+                flash("Incorrect username or password.")
             need_captcha = need_captcha or rate_count("loginfail", ukey, 900) >= 3
     return page("Login", """<div class="authbox"><h1>Welcome back</h1><form method="post" class="panel">
     <label>Username</label><input name="username" autocomplete="username" autocapitalize="none" value="{{ uname }}" required><label>Password</label><input name="password" type="password" autocomplete="current-password" required>
@@ -3287,15 +3413,106 @@ def admin_names():
         names |= {l.strip().lower() for l in f.read_text().splitlines() if l.strip() and not l.startswith("#")}
     return names
 
+OWNER_MAX_SECONDS = 2 * 3600       # the owner session ends after 2 hours at most ...
+OWNER_IDLE_SECONDS = 30 * 60       # ... or after 30 minutes without activity
+
 @app.template_global()
-def is_admin():
+def owner_name():
+    """True when the logged-in member is the owner account (it may still need to unlock the dashboard)."""
     u = session.get("username")
     return bool(u) and u.lower() in admin_names()
 
+@app.template_global()
+def is_admin():
+    """True only for an owner account that signed in on the owner page recently. A normal login is never enough."""
+    if not owner_name():
+        return False
+    t, seen, now = session.get("owner_t"), session.get("owner_seen"), time.time()
+    if not t or now - t > OWNER_MAX_SECONDS or now - (seen or t) > OWNER_IDLE_SECONDS:
+        session.pop("owner_t", None); session.pop("owner_seen", None)
+        return False
+    if now - (seen or 0) > 60:
+        session["owner_seen"] = now
+    return True
+
+def admin_only(fn):
+    @wraps(fn)
+    def w(*a, **k):
+        if not is_admin():
+            if owner_name():
+                flash("Please sign in again to open the owner dashboard.")
+                return redirect(url_for("owner_login"))
+            abort(404)                                    # everyone else: the page simply does not exist
+        return fn(*a, **k)
+    return w
+
+OWNER_SETUP_KEY = os.environ.get("OWNER_SETUP_KEY", "").strip()
+
+@app.route("/owner", methods=["GET", "POST"])
+def owner_login():
+    ip = client_ip()
+    if is_admin():
+        return redirect(url_for("admin"))
+    exists = safe_db(lambda c: c.execute("SELECT 1 FROM users WHERE lower(username)=?", (OWNER_USERNAME,)).fetchone(), None)
+    setup = (not exists) and bool(OWNER_SETUP_KEY)
+    if request.method == "POST":
+        if rate_count("ownerfail", ip, 900) >= 6:
+            flash("Too many attempts. Please wait 15 minutes.")
+        elif bot_trap(request.form):
+            flash("Verification failed. Please try again.")
+        elif not verify_human(request.form):
+            flash("Human check failed. Type the characters from the new image.")
+        elif setup:
+            key, pw = request.form.get("setup_key", ""), request.form.get("password", "")
+            if not hmac.compare_digest(key.encode()[:200], OWNER_SETUP_KEY.encode()):
+                rate_hit("ownerfail", ip); flash("Setup key is not right.")
+            elif password_problem(pw, OWNER_USERNAME):
+                flash(password_problem(pw, OWNER_USERNAME))
+            else:
+                with db() as c:
+                    c.execute("INSERT INTO users(username,email,password_hash,is_verified) VALUES(?,?,?,1)", (OWNER_USERNAME, OWNER_USERNAME + "@users.invalid", hash_pw(pw)))
+                flash("Owner account created. Now sign in below. Remove OWNER_SETUP_KEY from your WSGI file.")
+                return redirect(url_for("owner_login"))
+        else:
+            username, password = request.form.get("username", "").strip()[:40], request.form.get("password", "")[:200]
+            user = safe_db(lambda c: c.execute("SELECT * FROM users WHERE lower(username)=lower(?)", (username,)).fetchone(), None)
+            if user and user["username"].lower() in admin_names() and not user["banned"] and check_password_hash(user["password_hash"], password):
+                session.clear()
+                session["user_id"], session["username"], session["avatar"] = user["id"], user["username"], user["avatar"]
+                session["owner_t"] = session["owner_seen"] = time.time()
+                return redirect(url_for("admin"))
+            rate_hit("ownerfail", ip)
+            flash("Owner sign-in failed. Check the username and password.")     # same message for every kind of failure
+    return page("Owner sign-in", """<div class="authbox"><h1>Owner sign-in</h1>
+    {% if not exists and not setup %}<p class="muted">The owner account has not been created yet. In a PythonAnywhere Bash console run <code>python create_owner.py</code>, then come back.</p>{% endif %}
+    <form method="post" class="panel">
+    {% if setup %}<p class="muted">First-time setup: choose the owner password. The account name will be <b>{{ owner }}</b>.</p>
+      <label>Setup key (OWNER_SETUP_KEY)</label><input name="setup_key" type="password" autocomplete="off" required>
+      <label>New password (8+ characters)</label><input name="password" type="password" minlength="8" autocomplete="new-password" required>
+    {% else %}<label>Owner username</label><input name="username" autocomplete="username" autocapitalize="none" required>
+      <label>Password</label><input name="password" type="password" autocomplete="current-password" required>{% endif %}
+    {{ captcha_widget() }}<p><button>{{ 'Create owner account' if setup else 'Sign in' }}</button></p>
+    <p class="muted">This page is only for the site owner. Sessions end after 2 hours or 30 minutes of no activity.</p></form></div>""",
+        exists=bool(exists), setup=setup, owner=OWNER_USERNAME)
+
+@app.route("/owner/logout", methods=["POST"])
+def owner_logout():
+    session.pop("owner_t", None); session.pop("owner_seen", None)
+    flash("Owner dashboard locked.")
+    return redirect(url_for("home"))
+
+ADMIN_TABS = [("admin", "Overview"), ("admin_anime", "Anime"), ("admin_genres", "Genres"), ("admin_news", "News"),
+              ("admin_users", "Users"), ("admin_content", "Content")]
+
+@app.template_global()
+def admin_tabs(active):
+    links = "".join('<a href="%s"%s>%s</a>' % (url_for(ep), ' class="on"' if ep == active else "", label) for ep, label in ADMIN_TABS)
+    return Markup('<nav class="admtabs" aria-label="Owner dashboard">%s<form method="post" action="%s"><button class="secondary">Lock</button></form></nav>'
+                  % (links, url_for("owner_logout")))
+
 @app.route("/admin")
+@admin_only
 def admin():
-    if not is_admin():
-        abort(404)
     now = datetime.now(SITE_TZ)
     days = [(now - timedelta(days=i)).strftime("%Y-%m-%d") for i in range(13, -1, -1)]
     since30 = (now - timedelta(days=29)).strftime("%Y-%m-%d")
@@ -3318,7 +3535,7 @@ def admin():
         fbn = c.execute("SELECT COUNT(*) FROM feedback").fetchone()[0]
     peak = max([daily.get(d, (0, 0))[0] for d in days] + [1])
     bars = [{"label": d[5:], "v": daily.get(d, (0, 0))[0], "u": daily.get(d, (0, 0))[1], "pct": max(2, int(100 * daily.get(d, (0, 0))[0] / peak))} for d in days]
-    return page("Dashboard", """<h1>Site dashboard</h1><p class="muted">Your own traffic counter. No cookies, no IP addresses stored. Bots and “Do Not Track” visitors are not counted. Times are {{ tz }}.</p>
+    return page("Dashboard", """{{ admin_tabs('admin') }}<h1>Site dashboard</h1><p class="muted">Your own traffic counter. No cookies, no IP addresses stored. Bots and “Do Not Track” visitors are not counted. Times are {{ tz }}.</p>
     <div class="statgrid"><div class="stat"><b>{{ live }}</b><small>online now (last 5 min)</small></div>
     <div class="stat"><b>{{ t_today[0] }}</b><small>page views today · {{ t_today[1] }} visitors</small></div>
     <div class="stat"><b>{{ t7[0] }}</b><small>views, 7 days · {{ t7[1] }} visitors/day summed</small></div>
@@ -3331,6 +3548,261 @@ def admin():
     <section class="panel"><h2>Devices</h2><table class="tbl">{% for d in devs %}<tr><td>{{ d.device|title }}</td><td>{{ d.n }}</td></tr>{% else %}<tr><td class="muted">No data yet.</td></tr>{% endfor %}</table></section></div>
     <section class="panel"><h2>Feedback inbox</h2>{% for f in fb %}<div class="fb"><b>{{ f.kind }}</b> · <small>{{ f.created_at }} · {{ f.username or 'guest' }}{% if f.contact %} · {{ f.contact }}{% endif %}</small><p style="margin:6px 0 0;white-space:pre-wrap">{{ f.message }}</p></div>{% else %}<p class="muted">No messages yet.</p>{% endfor %}</section>""",
         tz="IST" if SITE_TZ.utcoffset(None) == timedelta(hours=5.5) else "site time", live=live, t_today=t_today, t7=t7, t30=t30, users=users, fbn=fbn, bars=bars, pages=pages, anime=anime, refs=refs, devs=devs, fb=fb)
+
+
+
+# ======================================================================================
+# Owner dashboard: anime, genres, news, users, content. Every route needs a fresh owner sign-in (see is_admin).
+# ======================================================================================
+def _anime_title(anime_id):
+    try:
+        q = "query ($id: Int) { Media(id: $id, type: ANIME) { title { romaji english } isAdult genres } }"
+        m = anilist(q, {"id": anime_id})["Media"]
+        return (m["title"]["english"] or m["title"]["romaji"] or "Anime #%d" % anime_id), m
+    except LookupError:
+        return None, None
+    except Exception:
+        return "Anime #%d" % anime_id, {}
+
+def _int(v, lo=1, hi=2**31 - 1):
+    try:
+        n = int(str(v).strip())
+        return n if lo <= n <= hi else None
+    except (TypeError, ValueError):
+        return None
+
+@app.route("/admin/anime")
+@admin_only
+def admin_anime():
+    with db() as c:
+        feat = c.execute("SELECT * FROM featured ORDER BY position, created_at DESC").fetchall()
+        hid = c.execute("SELECT * FROM hidden_anime ORDER BY created_at DESC").fetchall()
+    return page("Manage anime", """{{ admin_tabs('admin_anime') }}<h1>Manage anime</h1>
+    <p class="muted">Anime data comes from the public anime database, so you choose which titles to <b>feature</b> on the home slider (website and app) or <b>hide</b> everywhere. Find the number in an anime page address: <code>/anime/<b>16498</b></code>.</p>
+    <div class="admgrid"><section class="panel"><h2>Featured on the home slider</h2>
+      <form method="post" action="{{ url_for('admin_feature_add') }}" class="admrow"><input name="anime_id" inputmode="numeric" placeholder="Anime number" required style="width:9rem"><input name="note" placeholder="Short note (optional)" maxlength="80"><input name="position" inputmode="numeric" placeholder="Order" style="width:5rem"><button>Feature</button></form>
+      {% for f in feat %}<div class="admrow {{ '' if f.published else 'tagoff' }}"><span><a href="{{ url_for('anime_detail', anime_id=f.anime_id) }}">{{ f.title }}</a> <small class="muted">#{{ f.anime_id }} · order {{ f.position }}{% if f.note %} · {{ f.note }}{% endif %}{% if not f.published %} · draft{% endif %}</small></span>
+        <form method="post" action="{{ url_for('admin_feature_toggle', anime_id=f.anime_id) }}"><button class="secondary">{{ 'Unpublish' if f.published else 'Publish' }}</button></form>
+        <form method="post" action="{{ url_for('admin_feature_delete', anime_id=f.anime_id) }}" onsubmit="return confirm('Remove from featured?')"><button class="secondary">Remove</button></form></div>
+      {% else %}<p class="muted">Nothing featured yet.</p>{% endfor %}</section>
+    <section class="panel"><h2>Hidden anime</h2>
+      <form method="post" action="{{ url_for('admin_hide_add') }}" class="admrow"><input name="anime_id" inputmode="numeric" placeholder="Anime number" required style="width:9rem"><button>Hide</button></form>
+      {% for h in hid %}<div class="admrow"><span>{{ h.title }} <small class="muted">#{{ h.anime_id }}</small></span>
+        <form method="post" action="{{ url_for('admin_hide_remove', anime_id=h.anime_id) }}"><button class="secondary">Show again</button></form></div>
+      {% else %}<p class="muted">No hidden anime.</p>{% endfor %}</section></div>""", feat=feat, hid=hid)
+
+@app.route("/admin/anime/feature", methods=["POST"])
+@admin_only
+def admin_feature_add():
+    aid = _int(request.form.get("anime_id"))
+    pos = _int(request.form.get("position"), 0, 999) or 0
+    if not aid:
+        flash("Enter the anime number.")
+    else:
+        try:
+            a = get_anime(aid)
+            title = a["title"]["english"] or a["title"]["romaji"]
+            with db() as c:
+                c.execute("INSERT INTO featured(anime_id,title,note,position,published) VALUES(?,?,?,?,1) ON CONFLICT(anime_id) DO UPDATE SET title=excluded.title, note=excluded.note, position=excluded.position, published=1",
+                          (aid, title[:200], request.form.get("note", "").strip()[:80], pos))
+            flash("Featured: %s" % title)
+        except LookupError:
+            flash("That anime was not found (or it is blocked or hidden).")
+        except Exception:
+            flash("The anime data is busy. Please try again.")
+    return redirect(url_for("admin_anime"))
+
+@app.route("/admin/anime/feature/<int:anime_id>/toggle", methods=["POST"])
+@admin_only
+def admin_feature_toggle(anime_id):
+    with db() as c:
+        c.execute("UPDATE featured SET published=1-published WHERE anime_id=?", (anime_id,))
+    return redirect(url_for("admin_anime"))
+
+@app.route("/admin/anime/feature/<int:anime_id>/delete", methods=["POST"])
+@admin_only
+def admin_feature_delete(anime_id):
+    with db() as c:
+        c.execute("DELETE FROM featured WHERE anime_id=?", (anime_id,))
+    return redirect(url_for("admin_anime"))
+
+@app.route("/admin/anime/hide", methods=["POST"])
+@admin_only
+def admin_hide_add():
+    aid = _int(request.form.get("anime_id"))
+    if not aid:
+        flash("Enter the anime number.")
+    else:
+        title, _m = _anime_title(aid)
+        with db() as c:
+            c.execute("INSERT OR REPLACE INTO hidden_anime(anime_id,title) VALUES(?,?)", (aid, (title or "Anime #%d" % aid)[:200]))
+            c.execute("DELETE FROM featured WHERE anime_id=?", (aid,))
+        _hid_cache["t"] = 0; _page_cache.clear(); _rand_pool.clear()
+        flash("Hidden everywhere on the website and in the app.")
+    return redirect(url_for("admin_anime"))
+
+@app.route("/admin/anime/hide/<int:anime_id>/remove", methods=["POST"])
+@admin_only
+def admin_hide_remove(anime_id):
+    with db() as c:
+        c.execute("DELETE FROM hidden_anime WHERE anime_id=?", (anime_id,))
+    _hid_cache["t"] = 0; _page_cache.clear(); _rand_pool.clear()
+    return redirect(url_for("admin_anime"))
+
+@app.route("/admin/genres", methods=["GET", "POST"])
+@admin_only
+def admin_genres():
+    if request.method == "POST":
+        on = set(request.form.getlist("on"))
+        off = [g for g in ALL_GENRES if g not in on]
+        if len(off) >= len(ALL_GENRES) - 3:
+            flash("Keep at least 4 genres switched on.")
+        else:
+            set_setting("genres_off", "|".join(off)); _page_cache.clear()
+            flash("Genres saved. The website and the app use them now.")
+        return redirect(url_for("admin_genres"))
+    off = {x for x in (get_settings().get("genres_off") or "").split("|") if x}
+    return page("Manage genres", """{{ admin_tabs('admin_genres') }}<h1>Manage genres</h1>
+    <p class="muted">Tick the genres people can pick on the website and in the app. Adult genres stay blocked no matter what.</p>
+    <form method="post" class="panel"><div class="chips">{% for g in genres %}<label class="chip" style="cursor:pointer"><input type="checkbox" name="on" value="{{ g }}" {{ '' if g in off else 'checked' }} style="width:auto;margin-right:6px">{{ g }}</label>{% endfor %}</div>
+    <p><button>Save genres</button></p></form>""", genres=ALL_GENRES, off=off)
+
+@app.route("/admin/news")
+@admin_only
+def admin_news():
+    with db() as c:
+        rows = c.execute("SELECT id,title,body,link,image,category,published,created_at FROM news ORDER BY id DESC LIMIT 100").fetchall()
+    edit = next((r for r in rows if str(r["id"]) == request.args.get("edit", "")), None)
+    return page("Manage news", """{{ admin_tabs('admin_news') }}<h1>Manage news</h1>
+    <section class="panel"><h2>{{ 'Edit post' if edit else 'New post' }}</h2>
+    <form method="post" action="{{ url_for('admin_news_save') }}">
+      {% if edit %}<input type="hidden" name="id" value="{{ edit.id }}">{% endif %}
+      <label>Title</label><input name="title" maxlength="140" value="{{ edit.title if edit else '' }}" required>
+      <label>Story</label><textarea name="body" rows="7" maxlength="5000" required>{{ edit.body if edit else '' }}</textarea>
+      <label>Category</label><select name="category"><option value="">Zenith Verse</option>{% for c in cats %}<option {{ 'selected' if edit and edit.category == c else '' }}>{{ c }}</option>{% endfor %}</select>
+      <label>Picture link (https, optional)</label><input name="image" maxlength="300" value="{{ edit.image if edit and edit.image else '' }}">
+      <label>Source link (https, optional)</label><input name="link" maxlength="300" value="{{ edit.link if edit and edit.link else '' }}">
+      <label><input type="checkbox" name="published" value="1" style="width:auto" {{ 'checked' if (not edit or edit.published) else '' }}> Published (untick to keep it as a draft)</label>
+      <p><button>{{ 'Save changes' if edit else 'Publish post' }}</button>{% if edit %} <a class="btn ghost" href="{{ url_for('admin_news') }}">Cancel</a>{% endif %}</p></form></section>
+    <section class="panel"><h2>Your posts</h2>{% for r in rows %}<div class="admrow {{ '' if r.published else 'tagoff' }}"><span><b>{{ r.title }}</b> <small class="muted">{{ r.created_at[:10] }}{% if r.category %} · {{ r.category }}{% endif %}{% if not r.published %} · draft{% endif %}</small></span>
+      <a class="btn ghost" href="{{ url_for('admin_news', edit=r.id) }}">Edit</a>
+      <form method="post" action="{{ url_for('admin_news_toggle', post_id=r.id) }}"><button class="secondary">{{ 'Unpublish' if r.published else 'Publish' }}</button></form>
+      <form method="post" action="{{ url_for('admin_news_delete', post_id=r.id) }}" onsubmit="return confirm('Delete this post?')"><button class="secondary">Delete</button></form></div>
+    {% else %}<p class="muted">No posts yet.</p>{% endfor %}</section>""", rows=rows, edit=edit, cats=NEWS_CATS)
+
+@app.route("/admin/news/save", methods=["POST"])
+@admin_only
+def admin_news_save():
+    f = request.form
+    title, body = f.get("title", "").strip()[:140], f.get("body", "").strip()[:5000]
+    cat = f.get("category", "") if f.get("category", "") in NEWS_CATS else ""
+    pub = 1 if f.get("published") else 0
+    pid = _int(f.get("id"))
+    if not title or not body:
+        flash("A news post needs a title and a story.")
+        return redirect(url_for("admin_news"))
+    with db() as c:
+        if pid:
+            c.execute("UPDATE news SET title=?,body=?,link=?,image=?,category=?,published=? WHERE id=?",
+                      (title, body, _https_or_empty(f.get("link")), _https_or_empty(f.get("image")), cat, pub, pid))
+        else:
+            c.execute("INSERT INTO news(title,body,link,image,category,published) VALUES(?,?,?,?,?,?)",
+                      (title, body, _https_or_empty(f.get("link")), _https_or_empty(f.get("image")), cat, pub))
+    _page_cache.clear()
+    flash("Saved." if pid else ("Published." if pub else "Saved as a draft."))
+    return redirect(url_for("admin_news"))
+
+@app.route("/admin/news/<int:post_id>/toggle", methods=["POST"])
+@admin_only
+def admin_news_toggle(post_id):
+    with db() as c:
+        c.execute("UPDATE news SET published=1-published WHERE id=?", (post_id,))
+    _page_cache.clear()
+    return redirect(url_for("admin_news"))
+
+@app.route("/admin/news/<int:post_id>/delete", methods=["POST"])
+@admin_only
+def admin_news_delete(post_id):
+    with db() as c:
+        c.execute("DELETE FROM news WHERE id=?", (post_id,))
+    _page_cache.clear()
+    flash("Post deleted.")
+    return redirect(url_for("admin_news"))
+
+@app.route("/admin/users")
+@admin_only
+def admin_users():
+    q = request.args.get("q", "").strip()[:40]
+    with db() as c:
+        if q:
+            like = "%" + q.replace("%", "").replace("_", "") + "%"
+            rows = c.execute("SELECT id,username,email,email_verified,created_at,banned FROM users WHERE username LIKE ? OR email LIKE ? ORDER BY id DESC LIMIT 60", (like, like)).fetchall()
+        else:
+            rows = c.execute("SELECT id,username,email,email_verified,created_at,banned FROM users ORDER BY id DESC LIMIT 60").fetchall()
+        total = c.execute("SELECT COUNT(*) FROM users").fetchone()[0]
+    return page("Manage users", """{{ admin_tabs('admin_users') }}<h1>Manage users</h1>
+    <p class="muted">{{ total }} members. Suspending stops them from logging in (website and app). Deleting removes the account, its list, reviews and comments.</p>
+    <form method="get" class="admrow"><input name="q" value="{{ q }}" placeholder="Search username or email"><button>Search</button></form>
+    <section class="panel">{% for u in rows %}{% set locked = u.username.lower() in protected %}<div class="admrow {{ 'tagoff' if u.banned else '' }}">
+      <span><a href="{{ url_for('profile', username=u.username) }}">{{ u.username }}</a> <small class="muted">joined {{ (u.created_at or '')[:10] }}{% if not u.email.endswith('@users.invalid') %} · {{ u.email }}{% if not u.email_verified %} (unverified){% endif %}{% endif %}{% if u.banned %} · suspended{% endif %}{% if locked %} · owner{% endif %}</small></span>
+      {% if not locked %}<form method="post" action="{{ url_for('admin_user_ban', user_id=u.id) }}"><button class="secondary">{{ 'Reinstate' if u.banned else 'Suspend' }}</button></form>
+      <form method="post" action="{{ url_for('admin_user_delete', user_id=u.id) }}" onsubmit="return confirm('Delete {{ u.username }} for good?')"><button class="secondary">Delete</button></form>{% endif %}</div>
+    {% else %}<p class="muted">No members found.</p>{% endfor %}</section>""", rows=rows, q=q, total=total, protected=admin_names())
+
+def _user_for_action(user_id):
+    u = safe_db(lambda c: c.execute("SELECT id,username FROM users WHERE id=?", (user_id,)).fetchone(), None)
+    if not u or u["username"].lower() in admin_names() or u["username"].lower() == (session.get("username") or "").lower():
+        return None                                       # the owner can never suspend or delete an owner account
+    return u
+
+@app.route("/admin/users/<int:user_id>/ban", methods=["POST"])
+@admin_only
+def admin_user_ban(user_id):
+    if _user_for_action(user_id):
+        with db() as c:
+            c.execute("UPDATE users SET banned=1-banned WHERE id=?", (user_id,))
+    return redirect(request.referrer or url_for("admin_users"))
+
+@app.route("/admin/users/<int:user_id>/delete", methods=["POST"])
+@admin_only
+def admin_user_delete(user_id):
+    if _user_for_action(user_id):
+        with db() as c:
+            for t, col in (("watchlist", "user_id"), ("reviews", "user_id"), ("comments", "user_id"), ("watch_links", "submitted_by"), ("email_codes", "user_id")):
+                try:
+                    c.execute("DELETE FROM %s WHERE %s=?" % (t, col), (user_id,))
+                except sqlite3.Error:
+                    pass
+            c.execute("DELETE FROM users WHERE id=?", (user_id,))
+        flash("Account deleted.")
+    return redirect(url_for("admin_users"))
+
+@app.route("/admin/content", methods=["GET", "POST"])
+@admin_only
+def admin_content():
+    if request.method == "POST":
+        set_setting("ann_on", "1" if request.form.get("ann_on") else "0")
+        set_setting("ann_text", request.form.get("ann_text", "").strip()[:240])
+        set_setting("ann_link", _https_or_empty(request.form.get("ann_link")))
+        _page_cache.clear()
+        flash("Saved. The notice shows on the website and in the app within a minute.")
+        return redirect(url_for("admin_content"))
+    st = get_settings()
+    return page("Site content", """{{ admin_tabs('admin_content') }}<h1>Website and app content</h1>
+    <form method="post" class="panel"><h2>Announcement notice</h2><p class="muted">One short line shown at the top of the website and on the app's home screen (for example a new feature, or a maintenance warning).</p>
+      <label><input type="checkbox" name="ann_on" value="1" style="width:auto" {{ 'checked' if st.get('ann_on') == '1' else '' }}> Show the notice</label>
+      <label>Text (240 characters max)</label><input name="ann_text" maxlength="240" value="{{ st.get('ann_text', '') }}">
+      <label>Link (https, optional)</label><input name="ann_link" maxlength="300" value="{{ st.get('ann_link', '') }}">
+      <p><button>Save</button></p></form>""", st=st)
+
+@app.before_request
+def suspended_guard():
+    """A suspended member is signed out on their next page view."""
+    uid = session.get("user_id")
+    if uid and not request.path.startswith(("/static/", "/api/")) and safe_db(lambda c: c.execute("SELECT banned FROM users WHERE id=?", (uid,)).fetchone()[0], 0):
+        session.clear()
+        flash("This account has been suspended.")
+        return redirect(url_for("home"))
 
 
 # ======================================================================================
@@ -3357,6 +3829,8 @@ def _api_user(required=False):
             tok = _api_ser.loads(h[7:], max_age=API_TOKEN_DAYS * 86400)
             uid, pv = tok["u"], tok["pv"]
             row = safe_db(lambda c: c.execute("SELECT id,username,bio,avatar,created_at,email,email_verified,picture_url,display_name,google_sub,password_hash,instagram,youtube,location FROM users WHERE id=?", (uid,)).fetchone(), None)
+            if row and safe_db(lambda c: c.execute("SELECT banned FROM users WHERE id=?", (uid,)).fetchone()[0], 0):
+                return None
             return row if row and hmac.compare_digest(row["password_hash"][-10:], pv) else None
         except (BadSignature, SignatureExpired, KeyError, TypeError):
             return None
@@ -3395,6 +3869,25 @@ def _api_body():
     d = request.get_json(silent=True)
     return d if isinstance(d, dict) else {}
 
+@app.template_global()
+def announcement():
+    st = get_settings()
+    txt = (st.get("ann_text") or "").strip()
+    if st.get("ann_on") != "1" or not txt:
+        return None
+    return {"text": txt[:240], "link": _https(st.get("ann_link", ""))}
+
+def featured_cards():
+    """Anime the owner pinned to the top of the home slider."""
+    rows = safe_db(lambda c: c.execute("SELECT anime_id FROM featured WHERE published=1 ORDER BY position, created_at DESC LIMIT 6").fetchall(), [])
+    out = []
+    for r in rows:
+        try:
+            out.append(get_anime(r["anime_id"]))
+        except Exception:
+            continue
+    return out
+
 def _card_json(m):
     c = m.get("coverImage") or {}
     t = m.get("title") or {}
@@ -3406,11 +3899,39 @@ def _card_json(m):
             "popularity": m.get("popularity"), "description": _plain(m.get("description"), 260) if m.get("description") else "",
             "nextEpisode": ({"episode": m["nextAiringEpisode"]["episode"], "at": m["nextAiringEpisode"]["airingAt"]} if m.get("nextAiringEpisode") else None)}
 
+NEWS_CATS = ["Trailers", "Movies", "New seasons", "Airing", "Upcoming", "Trending", "Jump Festa", "Manga", "Studios", "Industry", "Rumors", "Zenith Verse"]
+_CAT_RE = {"Trailers": r"\b(trailer|teaser|pv|promo video|key visual)\b", "Movies": r"\b(movie|film|theatrical)\b",
+           "New seasons": r"\b(season \d|new season|second season|third season|sequel|cour)\b", "Jump Festa": r"jump festa",
+           "Manga": r"\b(manga|light novel|webtoon|chapter)\b", "Studios": r"\b(studio|mappa|ufotable|wit studio|bones|madhouse|kyoto animation|a-1 pictures|cloverworks|trigger|sunrise|toei)\b",
+           "Industry": r"\b(announce|licen[cs]e|crunchyroll|netflix|funimation|aniplex|stream(ing)?|simulcast|game|collaboration|cast|voice actor|staff)\b",
+           "Rumors": r"\b(rumou?r|leak|leaked|reportedly|unconfirmed|speculation)\b"}
+_SRC_CAT = {"Trailers": "Trailers", "Movies": "Movies", "New seasons": "New seasons", "Airing schedule": "Airing", "Coming soon": "Upcoming", "Trending": "Trending"}
+
+def news_cats(n):
+    low = (n["title"] + " " + (n.get("summary") or "")).lower()
+    cats = []
+    if _SRC_CAT.get(n.get("source")):
+        cats.append(_SRC_CAT[n["source"]])
+    if n.get("own"):
+        cats.append(n.get("category") if n.get("category") in NEWS_CATS else "Zenith Verse")
+    for c, rx in _CAT_RE.items():
+        if c not in cats and re.search(rx, low):
+            cats.append(c)
+    return cats
+
+def news_pool(wait=False):
+    """Every story we have: owner posts, outside feeds and site-made stories."""
+    items = all_news(60, wait=wait)
+    have = {n["key"] for n in items}
+    items += [n for n in auto_news(12) + auto_news_extra() if n["key"] not in have]
+    items.sort(key=lambda x: x["ts"], reverse=True)
+    return items
+
 def _news_json(n, full=False):
     low = (n["title"] + " " + (n.get("summary") or "")).lower()
     out = {"rumor": bool(re.search(r"\b(rumou?r|leak|leaked|reportedly|unconfirmed|speculation)\b", low)),
            "tag": "Jump Festa" if "jump festa" in low else "",
-           "key": n["key"], "title": n["title"], "summary": n.get("summary", ""), "image": n.get("image", ""), "source": n.get("source", ""),
+           "cats": news_cats(n), "key": n["key"], "title": n["title"], "summary": n.get("summary", ""), "image": n.get("image", ""), "source": n.get("source", ""),
            "ts": int(n.get("ts") or 0), "author": n.get("author", "")}
     if full:
         out.update({"body": n.get("body") or [], "link": n.get("link", ""), "animeId": n.get("anime_id")})
@@ -3420,11 +3941,7 @@ def _news_json(n, full=False):
 def api_ping():
     return _api_json({"ok": True, "name": "Zenith Verse", "api": 1, "time": int(time.time())})
 
-@app.route("/api/v1/captcha")
-def api_captcha():
-    if rate_count("apicap", client_ip(), 600) >= 40:
-        return _api_err("Too many requests.", 429)
-    rate_hit("apicap", client_ip())
+def _new_captcha():
     try:
         text = "".join(_rnd.choice(CAPTCHA_CHARS) for _ in range(5))
         image, question, answer = _captcha_image(text), "", text
@@ -3432,7 +3949,22 @@ def api_captcha():
         a, b = _rnd.randint(2, 9), _rnd.randint(2, 9)
         image, question, answer = "", "%d + %d = ?" % (a, b), str(a + b)
     base = "%d.%s" % (int(time.time()) + CAPTCHA_TTL, secrets.token_urlsafe(9))
-    return _api_json({"ok": True, "token": "%s.%s" % (base, _sig(base, answer)), "image": image, "question": question})
+    return {"token": "%s.%s" % (base, _sig(base, answer)), "image": image, "question": question}
+
+@app.route("/api/v1/captcha")
+def api_captcha():
+    if rate_count("apicap", client_ip(), 600) >= 60:
+        return _api_err("Too many requests.", 429)
+    rate_hit("apicap", client_ip())
+    return _api_json({"ok": True, **_new_captcha()})
+
+def _login_need_captcha(ip, username=""):
+    return rate_count("loginfail_ip", ip, 900) >= 3 or bool(username and rate_count("loginfail", ip + "|" + username.lower(), 900) >= 3)
+
+@app.route("/api/v1/auth/status")
+def api_auth_status():
+    """Tells the app, before the person types anything, whether the human check is needed (so it can show it at once)."""
+    return _api_json({"ok": True, "needCaptcha": _login_need_captcha(client_ip())})
 
 @app.route("/api/v1/register", methods=["POST"])
 def api_register():
@@ -3454,7 +3986,7 @@ def api_register():
             if conn.execute("SELECT 1 FROM users WHERE lower(username)=lower(?)", (username,)).fetchone():
                 return _api_err("That username is already taken.", 409)
             cur = conn.execute("INSERT INTO users(username,email,password_hash,is_verified) VALUES(?,?,?,1)",
-                               (username, username.lower() + "@users.invalid", generate_password_hash(password)))
+                               (username, username.lower() + "@users.invalid", hash_pw(password)))
             uid = cur.lastrowid
     except sqlite3.IntegrityError:
         return _api_err("That username is already taken.", 409)
@@ -3469,21 +4001,27 @@ def api_login():
     ukey = ip + "|" + username.lower()
     if rate_count("loginfail", ukey, 900) >= 8 or rate_count("loginfail_ip", ip, 900) >= 30:
         return _api_err("Too many failed attempts. Please wait 15 minutes.", 429)
-    need = rate_count("loginfail_ip", ip, 900) >= 3 or rate_count("loginfail", ukey, 900) >= 3
+    need = _login_need_captcha(ip, username)
     if need and not verify_human({"captcha_token": str(d.get("captchaToken", "")), "captcha_answer": str(d.get("captchaAnswer", ""))}):
-        return _api_json({"ok": False, "error": "Please complete the human check.", "needCaptcha": True}, 403)
+        return _api_json({"ok": False, "error": "Please complete the human check." if d.get("captchaAnswer") else "Please type the characters you see.",
+                          "needCaptcha": True, "captcha": _new_captcha()}, 403)
     if "@" in username:
         user = safe_db(lambda c: c.execute("SELECT * FROM users WHERE lower(email)=lower(?)", (username,)).fetchone(), None)
     else:
         user = safe_db(lambda c: c.execute("SELECT * FROM users WHERE lower(username)=lower(?)", (username,)).fetchone(), None)
+    if user and user["banned"]:
+        return _api_err("This account has been suspended.", 403)
     if user and check_password_hash(user["password_hash"], password):
         if _real_email(user) and not user["email_verified"] and not user["google_sub"]:
             _send_code(user, "verify", user["email"])
             return _api_json({"ok": False, "error": "Please verify your email first. We sent you a new code.", "needVerify": True, "email": user["email"]}, 403)
         return _api_json(_api_login_payload(user))
     rate_hit("loginfail", ukey); rate_hit("loginfail_ip", ip)
-    need = rate_count("loginfail", ukey, 900) >= 3
-    return _api_json({"ok": False, "error": "Incorrect username or password.", "needCaptcha": bool(need)}, 401)
+    need = _login_need_captcha(ip, username)
+    out = {"ok": False, "error": "Incorrect username or password.", "needCaptcha": bool(need)}
+    if need:
+        out["captcha"] = _new_captcha()                    # sent with the error: the app shows it at once, no extra request
+    return _api_json(out, 401)
 
 @app.route("/api/v1/me", methods=["GET", "POST"])
 @api_auth
@@ -3499,13 +4037,18 @@ def api_me():
 @app.route("/api/v1/home")
 def api_home():
     sec = home_sections()
-    trending = sec.get("trending") or []
+    trending = unhidden(sec.get("trending") or [])
     hero = [m for m in trending if m.get("bannerImage")][:6] or trending[:6]
+    feat = featured_cards()
+    if feat:
+        ids = {m["id"] for m in feat}
+        hero = feat + [m for m in hero if m["id"] not in ids]
+        hero = hero[:7]
     return _api_json({"ok": True, "hero": [_card_json(m) for m in hero], "trending": [_card_json(m) for m in trending],
-                      "top": [_card_json(m) for m in sec.get("top") or []], "airing": [_card_json(m) for m in sec.get("airing") or []],
-                      "upcoming": [_card_json(m) for m in sec.get("upcoming") or []],
-                      "hindi": [_card_json(m) for m in (sec.get("hindi") or [])[:12]],
-                      "genres": GENRES, "news": [_news_json(n) for n in all_news(6)]}, cache=120)
+                      "top": [_card_json(m) for m in unhidden(sec.get("top") or [])], "airing": [_card_json(m) for m in unhidden(sec.get("airing") or [])],
+                      "upcoming": [_card_json(m) for m in unhidden(sec.get("upcoming") or [])],
+                      "hindi": [_card_json(m) for m in unhidden((sec.get("hindi") or [])[:12])],
+                      "genres": active_genres(), "news": [_news_json(n) for n in all_news(6)], "announcement": announcement()}, cache=60)
 
 @app.route("/api/v1/browse")
 def api_browse():
@@ -3527,6 +4070,100 @@ def api_browse():
     except Exception:
         return _api_err("Anime data is busy. Please try again.", 503)
     return _api_json({"ok": True, "items": [_card_json(m) for m in media], "hasNext": more, "page": page_no}, cache=60)
+
+@app.route("/api/v1/genres")
+def api_genres():
+    return _api_json({"ok": True, "genres": active_genres(),
+                      "formats": [{"id": k, "label": v} for k, v in FORMATS.items()],
+                      "statuses": [{"id": k, "label": v} for k, v in STATUSES.items()],
+                      "sorts": [{"id": k, "label": v} for k, v in SORTS.items()]}, cache=300)
+
+_rand_pool = {}
+
+def _random_pool(genre):
+    """A few cached pages of popular anime per genre, so the dice answers instantly after the first use."""
+    hit = _rand_pool.get(genre)
+    if hit and time.time() - hit[0] < 1800 and hit[1]:
+        return hit[1]
+    items = []
+    for pg in random.sample(range(1, 9), 2):
+        try:
+            media, _ = browse_anime(category="popular", genre=genre, page=pg, per_page=40)
+        except Exception:
+            continue
+        items += [m for m in media if m and m.get("id")]
+    if items:
+        _rand_pool[genre] = (time.time(), items)
+    elif hit:
+        return hit[1]
+    return items
+
+@app.route("/api/v1/random")
+def api_random():
+    g = request.args.get("genre") or None
+    g = g if g in ALL_GENRES else None
+    pool = _random_pool(g)
+    if not pool:
+        return _api_err("Couldn't pick one right now. Please try again.", 503)
+    skip = request.args.get("not", type=int)
+    pick = random.choice([m for m in pool if m["id"] != skip] or pool)
+    return _api_json({"ok": True, "anime": _card_json(pick)})
+
+def _related_json(anime_id):
+    q = """query ($id: Int) { Media(id: $id, type: ANIME) { genres
+        relations { edges { relationType node { id type format status season seasonYear isAdult genres averageScore episodes
+            title { romaji english } coverImage { large extraLarge } } } }
+        recommendations(perPage: 14, sort: RATING_DESC) { nodes { mediaRecommendation { id type format status season seasonYear isAdult genres averageScore episodes
+            title { romaji english } coverImage { large extraLarge } } } } } }"""
+    m = anilist(q, {"id": anime_id})["Media"]
+    ok = lambda n: n and n.get("type") == "ANIME" and not n.get("isAdult") and not any(g in BLOCKED_GENRES for g in n.get("genres") or []) and n["id"] != anime_id
+    seasons, upcoming, extras, seen = [], [], [], {anime_id}
+    for e in m["relations"]["edges"]:
+        n = e["node"]
+        if not ok(n) or n["id"] in seen or n["id"] in hidden_ids():
+            continue
+        seen.add(n["id"])
+        card = _card_json(n); card["relation"] = REL_NAMES.get(e["relationType"], e["relationType"].title())
+        if e["relationType"] in ("PREQUEL", "PARENT"):
+            card["relation"] = "Previous season" if e["relationType"] == "PREQUEL" else "Main story"
+        elif e["relationType"] == "SEQUEL":
+            card["relation"] = "Next season"
+        if n.get("status") == "NOT_YET_RELEASED":
+            upcoming.append(card)
+        elif e["relationType"] in REL_SEASON_TYPES and n.get("format") not in ("OVA", "ONA", "SPECIAL", "MOVIE"):
+            seasons.append(card)
+        elif n.get("format") in ("MOVIE", "OVA", "ONA", "SPECIAL") or e["relationType"] in REL_NAMES:
+            extras.append(card)
+    seasons.sort(key=lambda c: (c["year"] or 9999))
+    similar = []
+    for node in m["recommendations"]["nodes"]:
+        n = node.get("mediaRecommendation")
+        if ok(n) and n["id"] not in seen and n["id"] not in hidden_ids():
+            seen.add(n["id"]); similar.append(_card_json(n))
+    same = []
+    for g in [x for x in (m.get("genres") or []) if x not in BLOCKED_GENRES][:2]:
+        try:
+            media, _ = browse_anime(category="popular", genre=g, per_page=16)
+        except Exception:
+            continue
+        for n in media:
+            if n["id"] not in seen:
+                seen.add(n["id"]); same.append(_card_json(n))
+        if len(same) >= 12:
+            break
+    return {"seasons": seasons, "upcoming": upcoming, "extras": extras, "similar": similar[:12], "sameGenre": same[:12],
+            "genres": [x for x in (m.get("genres") or []) if x not in BLOCKED_GENRES]}
+
+@app.route("/api/v1/anime/<int:anime_id>/related")
+def api_anime_related(anime_id):
+    if anime_id in hidden_ids():
+        return _api_err("Anime not found.", 404)
+    try:
+        return _api_json({"ok": True, **_related_json(anime_id)}, cache=600)
+    except LookupError:
+        return _api_err("Anime not found.", 404)
+    except Exception:
+        return _api_err("Related anime are busy. Please try again.", 503)
 
 @app.route("/api/v1/schedule")
 def api_schedule():
@@ -3583,13 +4220,22 @@ def api_review(anime_id):
         c.execute("INSERT INTO reviews(user_id,anime_id,anime_title,rating,body) VALUES(?,?,?,?,?)", (u["id"], anime_id, title, rating, body))
     return _api_json({"ok": True}, 201)
 
+@app.route("/api/v1/news/categories")
+def api_news_cats():
+    items = news_pool()
+    counts = {c: sum(1 for n in items if c in news_cats(n)) for c in NEWS_CATS}
+    return _api_json({"ok": True, "categories": [{"name": c, "count": counts[c]} for c in NEWS_CATS if counts[c]]}, cache=300)
+
 @app.route("/api/v1/news")
 def api_news():
     try:
         pn = max(1, min(int(request.args.get("page", 1)), 5))
     except ValueError:
         pn = 1
-    items = all_news(60, wait=True)
+    items = news_pool(wait=True)
+    cat = request.args.get("cat", "")
+    if cat in NEWS_CATS:
+        items = [n for n in items if cat in news_cats(n)]
     q = re.sub(r"[^\w\s-]", "", (request.args.get("q") or "").lower())[:40].strip()
     if q:
         words = q.split()
@@ -3746,7 +4392,7 @@ def api_email_register():
             if conn.execute("SELECT 1 FROM users WHERE lower(username)=lower(?)", (username,)).fetchone():
                 return _api_err("That username is already taken.", 409)
             cur = conn.execute("INSERT INTO users(username,email,password_hash,is_verified,email_verified) VALUES(?,?,?,1,0)",
-                               (username, email, generate_password_hash(password)))
+                               (username, email, hash_pw(password)))
             uid = cur.lastrowid
     except sqlite3.IntegrityError:
         return _api_err("That username or email is already taken.", 409)
@@ -3822,7 +4468,7 @@ def api_password_reset():
         rate_hit("codefail_ip", ip)
         return _api_err(err, 400)
     with db() as c:
-        c.execute("UPDATE users SET password_hash=?, email_verified=1 WHERE id=?", (generate_password_hash(password), u["id"]))
+        c.execute("UPDATE users SET password_hash=?, email_verified=1 WHERE id=?", (hash_pw(password), u["id"]))
     return _api_json({"ok": True, "message": "Password changed. You can log in now."})
 
 @app.route("/api/v1/me/email", methods=["POST"])
@@ -3918,9 +4564,10 @@ def api_not_found(_rest):
 
 @app.route("/random")
 def random_anime():
+    g = request.args.get("genre")
+    g = g if g in ALL_GENRES else None
     try:
-        media, _ = browse_anime(category="popular", page=random.randint(1, 20))
-        media = [m for m in media if m and m.get("id")]
+        media = _random_pool(g)
         if media:
             return redirect(url_for("anime_detail", anime_id=random.choice(media)["id"]))
     except Exception:

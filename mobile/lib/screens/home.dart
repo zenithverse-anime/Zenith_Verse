@@ -26,6 +26,7 @@ class HomeScreen extends StatelessWidget {
               tooltip: 'Search',
               icon: const Icon(Icons.search_rounded),
               onPressed: () => Navigator.of(context).push(slideRoute(const BrowseScreen(autofocus: true, standalone: true)))),
+          IconButton(tooltip: 'Random anime', icon: const Icon(Icons.casino_outlined), onPressed: () => pickRandom(context)),
           const _Bell(),
         ]),
       ),
@@ -124,6 +125,7 @@ class _HomeBodyState extends State<_HomeBody> {
         physics: const AlwaysScrollableScrollPhysics(),
         padding: const EdgeInsets.only(bottom: 24),
         children: [
+          if (widget.d['announcement'] is Map) _Announcement((widget.d['announcement'] as Map).cast<String, dynamic>()),
           if (hero.isNotEmpty) ...[
             const SizedBox(height: 8),
             SizedBox(
@@ -261,4 +263,35 @@ class _Pill extends StatelessWidget {
         decoration: BoxDecoration(color: const Color(0x55000000), borderRadius: BorderRadius.circular(20), border: Border.all(color: const Color(0x44FFFFFF))),
         child: Text(t, style: TextStyle(color: gold ? const Color(0xFFE9B457) : Colors.white, fontWeight: FontWeight.w700, fontSize: 12)),
       );
+}
+
+/// A short notice the owner can post from the dashboard.
+class _Announcement extends StatelessWidget {
+  final Map<String, dynamic> a;
+  const _Announcement(this.a);
+  @override
+  Widget build(BuildContext context) {
+    final p = Pal.of(context);
+    final link = (a['link'] ?? '') as String;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 6, 16, 4),
+      child: Material(
+        color: p.panel,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16), side: BorderSide(color: p.line)),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(16),
+          onTap: link.isEmpty ? null : () => openLink(link),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+            child: Row(children: [
+              Icon(Icons.campaign_outlined, color: p.gold),
+              const SizedBox(width: 10),
+              Expanded(child: Text('${a['text'] ?? ''}', style: TextStyle(color: p.ink, fontWeight: FontWeight.w600))),
+              if (link.isNotEmpty) Icon(Icons.open_in_new_rounded, size: 18, color: p.muted),
+            ]),
+          ),
+        ),
+      ),
+    );
+  }
 }

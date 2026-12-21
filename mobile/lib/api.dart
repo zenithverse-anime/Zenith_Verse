@@ -131,7 +131,16 @@ class Api {
       }
     }
     try {
-      final r = await http.get(Uri.parse('$base$path'), headers: _headers).timeout(const Duration(seconds: 20));
+      http.Response r;
+      try {
+        r = await http.get(Uri.parse('$base$path'), headers: _headers).timeout(const Duration(seconds: 15));
+      } on ApiError {
+        rethrow;
+      } catch (_) {
+        // A sleeping server or a bad moment on the network: try once more before giving up.
+        await Future.delayed(const Duration(milliseconds: 900));
+        r = await http.get(Uri.parse('$base$path'), headers: _headers).timeout(const Duration(seconds: 20));
+      }
       final data = _decode(r);
       if (cache) {
         await prefs.setString(key, jsonEncode(data));

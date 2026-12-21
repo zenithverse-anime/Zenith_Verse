@@ -104,7 +104,9 @@ jobs:
           cd mobile/build/app/outputs/flutter-apk
           gh release delete "$TAG" --cleanup-tag --yes --repo "$GITHUB_REPOSITORY" || true
           cat > notes.md <<NOTES
-          ## Zenith Verse app $VERSION (Android 8.0+)
+          ## Zenith Verse $VERSION: first official release (Android 8.0+)
+
+          Zenith Verse is an anime discovery app and website: trending, airing and upcoming anime, genres, random picks, news, your own watch list and reviews. This is the first officially published release of the Android app.
 
           **Install**
           1. Download **Zenith-Verse-universal.apk** below (it works on every Android phone, 32-bit and 64-bit).
@@ -113,10 +115,10 @@ jobs:
 
           Smaller files for advanced users: \`arm64-v8a\` (most phones since 2017), \`armeabi-v7a\` (older 32-bit phones), \`x86_64\` (emulators/Chromebooks).
 
-          **What's in this version**: Email sign-in, profile editing with picture, Instagram and YouTube links, Anime and Movies tabs, news with Jump Festa topic, official trailers and watch links, light and dark mode.
+          **What's in this version**: floating icon-only navigation, 40+ genres with filters, a Random anime button, related seasons/OVAs/movies/similar anime on every anime page, news categories (trailers, movies, new seasons and more), email sign-in with verification codes, profile editing, official trailers and watch links, light and dark mode, launch animation.
 
           Updates install over the old version (same signing key). Source code: this repository.
           NOTES
           gh release create "$TAG" Zenith-Verse-universal.apk app-*-release.apk \
             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest \
-            --title "Zenith Verse app $VERSION" --notes-file notes.md
+            --title "Zenith Verse $VERSION: first official release" --notes-file notes.md

@@ -51,11 +51,36 @@ class _AuthScreenState extends State<AuthScreen> {
   final _pass = TextEditingController(), _cap = TextEditingController();
   bool _signup = false, _busy = false, _needCaptcha = false, _show = false;
   String? _capToken, _capImage, _capQuestion, _error;
+  DateTime? _capAt;
 
   @override
   void initState() {
     super.initState();
-    _newCaptcha();
+    _newCaptcha(); // fetched right away, so it is ready the moment it is needed
+    _loadStatus();
+  }
+
+  /// Asks the server whether this device must pass the human check to log in, so it can be shown at once.
+  Future<void> _loadStatus() async {
+    try {
+      final d = await Api.get('/api/v1/auth/status');
+      if (mounted && d['needCaptcha'] == true) setState(() => _needCaptcha = true);
+    } catch (_) {}
+  }
+
+  void _applyCaptcha(Map d) {
+    setState(() {
+      _capToken = d['token'] as String;
+      final img = (d['image'] ?? '') as String;
+      _capImage = img.isEmpty ? null : img;
+      _capQuestion = (d['question'] ?? '') as String;
+      _capAt = DateTime.now();
+      _cap.clear();
+    });
+  }
+
+  void _refreshIfOld() {
+    if (_capToken == null || _capAt == null || DateTime.now().difference(_capAt!).inMinutes >= 4) _newCaptcha();
   }
 
   @override
@@ -70,13 +95,7 @@ class _AuthScreenState extends State<AuthScreen> {
     try {
       final d = await Api.get('/api/v1/captcha');
       if (!mounted) return;
-      setState(() {
-        _capToken = d['token'] as String;
-        final img = (d['image'] ?? '') as String;
-        _capImage = img.isEmpty ? null : img;
-        _capQuestion = (d['question'] ?? '') as String;
-        _cap.clear();
-      });
+      _applyCaptcha(d);
     } catch (_) {}
   }
 
@@ -129,7 +148,12 @@ class _AuthScreenState extends State<AuthScreen> {
         _busy = false;
         if (e.body?['needCaptcha'] == true) _needCaptcha = true;
       });
-      _newCaptcha();
+      final cap = e.body?['captcha'];
+      if (cap is Map) {
+        _applyCaptcha(cap); // the server sent a fresh image with the error: no waiting
+      } else {
+        _newCaptcha();
+      }
     }
   }
 
@@ -163,7 +187,7 @@ class _AuthScreenState extends State<AuthScreen> {
                 onSelectionChanged: (s) => setState(() {
                   _signup = s.first;
                   _error = null;
-                  _newCaptcha();
+                  _refreshIfOld();
                 }),
               ),
               const SizedBox(height: 16),
@@ -198,7 +222,9 @@ class _AuthScreenState extends State<AuthScreen> {
                 Text('Human check', style: TextStyle(fontWeight: FontWeight.w700, color: p.ink)),
                 const SizedBox(height: 8),
                 Row(children: [
-                  if (_capImage != null)
+                  if (_capToken == null)
+                    Container(height: 64, width: 190, alignment: Alignment.center, decoration: BoxDecoration(color: p.soft, borderRadius: BorderRadius.circular(10)), child: const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2.4)))
+                  else if (_capImage != null)
                     Flexible(child: ClipRRect(borderRadius: BorderRadius.circular(10), child: Image.memory(base64Decode(_capImage!.split(',').last), height: 64, gaplessPlayback: true)))
                   else
                     Text(_capQuestion ?? '', style: serif.copyWith(fontSize: 22, color: p.ink)),
@@ -217,7 +243,7 @@ class _AuthScreenState extends State<AuthScreen> {
                   onPressed: () => setState(() {
                     _signup = !_signup;
                     _error = null;
-                    _newCaptcha();
+                    _refreshIfOld();
                   }),
                   child: Text(_signup ? 'Already a member? Log in' : 'New here? Create an account', style: TextStyle(color: p.ink, fontWeight: FontWeight.w700)),
                 ),

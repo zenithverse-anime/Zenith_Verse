@@ -19,7 +19,7 @@ class _NewsScreenState extends State<NewsScreen> {
   String? _error;
   String _topic = '';
   int _req = 0;
-  static const _topics = {'': 'All', 'jump festa': 'Jump Festa', 'trailer': 'Trailers', 'movie': 'Movies', 'season': 'New seasons', 'manga': 'Manga', 'studio': 'Studios'};
+  List<String> _topics = const ['Trailers', 'Movies', 'New seasons', 'Airing', 'Upcoming', 'Trending', 'Jump Festa', 'Manga', 'Studios', 'Industry', 'Rumors'];
 
   @override
   void initState() {
@@ -28,6 +28,16 @@ class _NewsScreenState extends State<NewsScreen> {
       if (_sc.position.pixels > _sc.position.maxScrollExtent - 500) _load();
     });
     _load(reset: true);
+    _loadCats();
+  }
+
+  /// Only show categories that really have stories right now.
+  Future<void> _loadCats() async {
+    try {
+      final d = await Api.get('/api/v1/news/categories', cache: true, ttlSec: 600);
+      final names = ((d['categories'] ?? []) as List).map((e) => (e as Map)['name'] as String).toList();
+      if (mounted && names.isNotEmpty) setState(() => _topics = names);
+    } catch (_) {}
   }
 
   @override
@@ -48,7 +58,7 @@ class _NewsScreenState extends State<NewsScreen> {
       _error = null;
     });
     try {
-      final d = await Api.get('/api/v1/news?page=$_page${_topic.isEmpty ? '' : '&q=${Uri.encodeQueryComponent(_topic)}'}', cache: true, force: reset && _items.isNotEmpty, ttlSec: 180);
+      final d = await Api.get('/api/v1/news?page=$_page${_topic.isEmpty ? '' : '&cat=${Uri.encodeQueryComponent(_topic)}'}', cache: true, force: reset && _items.isNotEmpty, ttlSec: 180);
       if (!mounted || id != _req) return;
       setState(() {
         if (reset) _items.clear();
@@ -104,16 +114,16 @@ class _NewsScreenState extends State<NewsScreen> {
     final chips = SizedBox(
       height: 50,
       child: ListView(scrollDirection: Axis.horizontal, padding: const EdgeInsets.fromLTRB(16, 4, 16, 6), children: [
-        for (final e in _topics.entries)
+        for (final e in <String>['', ..._topics])
           Padding(
             padding: const EdgeInsets.only(right: 8),
             child: ChoiceChip(
-              label: Text(e.value),
-              selected: _topic == e.key,
+              label: Text(e.isEmpty ? 'All' : e),
+              selected: _topic == e,
               showCheckmark: false,
-              labelStyle: TextStyle(color: _topic == e.key ? p.btnInk : p.ink, fontWeight: FontWeight.w600),
+              labelStyle: TextStyle(color: _topic == e ? p.btnInk : p.ink, fontWeight: FontWeight.w600),
               onSelected: (_) {
-                _topic = e.key;
+                _topic = e;
                 _load(reset: true);
               },
             ),

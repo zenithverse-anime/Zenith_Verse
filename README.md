@@ -14,6 +14,8 @@ anime news, reviews and your own watch list.</p>
   <img alt="Light and dark" src="https://img.shields.io/badge/Light%20%2B%20Dark-mode-111111?style=for-the-badge">
 </p>
 
+<p align="center"><b>First official release is out: v1.3.0</b></p>
+
 <p align="center"><a href="../../releases/latest"><b>Download the Android app (APK)</b></a> &nbsp;·&nbsp; <a href="https://zenithverse.pythonanywhere.com"><b>Open the website</b></a></p>
 
 ---
@@ -23,11 +25,12 @@ anime news, reviews and your own watch list.</p>
 | | |
 |---|---|
 | **Website** | Responsive on phones, tablets, laptops and TVs (portrait and landscape). Light and Dark mode. Installable as an app (PWA). |
-| **Android app** | Real native screens and bottom navigation (not a WebView): Home, Anime, News, My List, Profile. |
+| **Android app** | Real native screens (not a WebView) with a floating icon-only bar: Home, Anime, Movies, News, My List, Profile. Random anime button, genre filters, related seasons/OVAs/movies on every title. |
 | **Anime news** | Cards with thumbnails, each opening a full article page with cover, author, date, related stories and a back link. |
-| **Discover** | Trending, top rated, airing schedule, coming soon, 10+ genres (including Isekai), filters, Hindi-dub tab. |
+| **Discover** | Trending, top rated, airing schedule, coming soon, 40+ genres (including Isekai), filters, Hindi-dub tab. |
 | **Your list** | Watching, Plan to Watch, Completed, Dropped. Reviews and ratings. Syncs between website and app. |
-| **Accounts** | Username and password only (no email). Human check on sign-up, profiles, owner badge. |
+| **Accounts** | Email or username sign-in with 6-digit email verification codes (the website also keeps username + password sign-up). Human check shown instantly, profiles, owner badge. |
+| **Owner dashboard** | Separate owner sign-in at `/owner` (2-hour sessions, lockout after failures). Manage featured/hidden anime, genres, news posts (draft/publish/edit/delete), users (suspend/delete) and an announcement notice for site and app. |
 | **Safe by design** | Adult content blocked, CSRF protection, rate limits, bot traps, hashed passwords, security headers. |
 
 ## Get the Android app

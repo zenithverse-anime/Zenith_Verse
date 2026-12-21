@@ -1,6 +1,15 @@
 ## Build 26
 - Colours now follow the BitChord reference (true black/white, iOS-style greys, red accent #FA2D48 available) on the website and the app.
 
+## Build 29 (first official release, app 1.3.0)
+- Floating icon-only navigation bar (fixed the stretched highlight).
+- Human check is ready instantly on login/sign-up (`/api/v1/auth/status`, inline captcha with errors); faster password hashing; one automatic retry for slow connections.
+- 40+ genres, filters sheet (format, status, sort, score), Random anime (`/api/v1/random`, website `/random`).
+- Anime pages: upcoming/next seasons, OVAs/movies, similar anime, same-genre anime (`/api/v1/anime/<id>/related`).
+- News categories (Trailers, Movies, New seasons, Airing, Upcoming, Trending, Jump Festa, Manga, Studios, Industry, Rumors) with always-available stories built from anime data.
+- Launch animation, page fade-in, pulsing loading placeholders.
+- Owner login page `/owner` + dashboard (anime, genres, news, users, content). Admin needs a fresh owner sign-in; sessions end after 2 h or 30 min idle; all checks are on the server.
+
 ## Build 28
 - Google sign-in removed everywhere (server endpoint, app button and package, setup guide). Sign-in is username/email + password, with 6-digit email verification codes.
 

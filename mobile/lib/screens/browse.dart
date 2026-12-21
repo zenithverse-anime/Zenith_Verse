@@ -31,6 +31,10 @@ class _BrowseScreenState extends State<BrowseScreen> {
   bool _more = true, _loading = false;
   String? _error;
   List<String> _genres = const [];
+  String? _format, _status, _sort;
+  int? _score;
+  List<Map<String, dynamic>> _formats = const [], _statuses = const [], _sorts = const [];
+  int get _activeFilters => [_format, _status, _sort, _score].where((e) => e != null).length;
 
   @override
   void initState() {
@@ -54,8 +58,16 @@ class _BrowseScreenState extends State<BrowseScreen> {
 
   Future<void> _loadGenres() async {
     try {
-      final d = await Api.get('/api/v1/home', cache: true);
-      if (mounted) setState(() => _genres = (d['genres'] as List).cast<String>());
+      final d = await Api.get('/api/v1/genres', cache: true, ttlSec: 600);
+      List<Map<String, dynamic>> l(String k) => ((d[k] ?? []) as List).cast<Map<String, dynamic>>();
+      if (mounted) {
+        setState(() {
+          _genres = (d['genres'] as List).cast<String>();
+          _formats = l('formats');
+          _statuses = l('statuses');
+          _sorts = l('sorts');
+        });
+      }
     } catch (_) {}
   }
 
@@ -75,6 +87,10 @@ class _BrowseScreenState extends State<BrowseScreen> {
     if (_q.text.trim().isNotEmpty) qs.write('&q=${Uri.encodeQueryComponent(_q.text.trim())}');
     if (_movies) qs.write('&format=MOVIE');
     if (_genre != null) qs.write('&genre=${Uri.encodeQueryComponent(_genre!)}');
+    if (_format != null && !_movies) qs.write('&format=$_format');
+    if (_status != null) qs.write('&status=$_status');
+    if (_sort != null) qs.write('&sort=$_sort');
+    if (_score != null) qs.write('&score=$_score');
     try {
       final d = await Api.get(qs.toString(), cache: true, ttlSec: 300);
       if (!mounted || id != _req) return;
@@ -101,6 +117,68 @@ class _BrowseScreenState extends State<BrowseScreen> {
     _debounce?.cancel();
     setState(() {}); // refresh the clear (x) button and the chip rows
     _debounce = Timer(const Duration(milliseconds: 400), () => _load(reset: true));
+  }
+
+  Future<void> _openFilters() async {
+    var format = _format, status = _status, sort = _sort, score = _score;
+    final applied = await showModalBottomSheet<bool>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (ctx) => StatefulBuilder(builder: (ctx, setM) {
+        final p = Pal.of(ctx);
+        Widget group(String title, List<Widget> chips) => Padding(
+              padding: const EdgeInsets.only(bottom: 14),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(title, style: TextStyle(color: p.ink, fontWeight: FontWeight.w700, fontSize: 15)),
+                const SizedBox(height: 8),
+                Wrap(spacing: 8, runSpacing: 8, children: chips),
+              ]),
+            );
+        Widget chip(String label, bool on, VoidCallback tap) => ChoiceChip(
+            label: Text(label), selected: on, showCheckmark: false, labelStyle: TextStyle(color: on ? p.btnInk : p.ink, fontWeight: FontWeight.w600), onSelected: (_) => setM(tap));
+        return SafeArea(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text('Filters', style: serif.copyWith(fontSize: 24, color: p.ink)),
+              const SizedBox(height: 14),
+              if (!_movies && _formats.isNotEmpty)
+                group('Format', [
+                  chip('Any', format == null, () => format = null),
+                  for (final f in _formats) chip(f['label'] as String, format == f['id'], () => format = f['id'] as String),
+                ]),
+              if (_statuses.isNotEmpty)
+                group('Status', [
+                  chip('Any', status == null, () => status = null),
+                  for (final f in _statuses) chip(f['label'] as String, status == f['id'], () => status = f['id'] as String),
+                ]),
+              if (_sorts.isNotEmpty)
+                group('Sort by', [
+                  chip('Default', sort == null, () => sort = null),
+                  for (final f in _sorts) chip(f['label'] as String, sort == f['id'], () => sort = f['id'] as String),
+                ]),
+              group('Minimum score', [
+                chip('Any', score == null, () => score = null),
+                for (final v in const [60, 70, 80]) chip('${v ~/ 10}+', score == v, () => score = v),
+              ]),
+              Row(children: [
+                Expanded(child: OutlinedButton(onPressed: () => setM(() => format = status = sort = score = null), child: const Text('Reset'))),
+                const SizedBox(width: 12),
+                Expanded(child: FilledButton(onPressed: () => Navigator.of(ctx).pop(true), child: const Text('Apply'))),
+              ]),
+            ]),
+          ),
+        );
+      }),
+    );
+    if (applied == true && mounted) {
+      _format = format;
+      _status = status;
+      _sort = sort;
+      _score = score;
+      _load(reset: true);
+    }
   }
 
   @override
@@ -132,6 +210,11 @@ class _BrowseScreenState extends State<BrowseScreen> {
               ),
             ),
           ),
+          IconButton(
+              tooltip: 'Filters',
+              icon: Badge(isLabelVisible: _activeFilters > 0, label: Text('$_activeFilters'), child: const Icon(Icons.tune_rounded)),
+              onPressed: _openFilters),
+          IconButton(tooltip: _genre == null ? 'Random anime' : 'Random $_genre anime', icon: const Icon(Icons.casino_outlined), onPressed: () => pickRandom(context, genre: _genre)),
           IconButton(tooltip: 'Schedule', icon: const Icon(Icons.calendar_month_rounded), onPressed: () => Navigator.of(context).push(slideRoute(const ScheduleScreen()))),
         ]),
       ),

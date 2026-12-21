@@ -210,3 +210,9 @@ The app is Android only. Push notifications while the app is closed need a free 
 * Needs: the existing `SMTP_USER` / `SMTP_PASS` for email codes.
 * Changing a password logs out the app everywhere (tokens are tied to the password).
 * The website keeps username + password sign-up exactly as before.
+
+
+## Build 29: owner dashboard
+* Owner sign-in is at `/owner` (use the owner username + password, then the human check). If the owner account does not exist yet, run `python create_owner.py` once, or set `OWNER_SETUP_KEY` in the WSGI file, open `/owner`, create the owner, then remove the key.
+* Then use /admin: Overview, Anime, Genres, News, Users, Content. Press Lock when you finish.
+* New database tables/columns are created automatically on first start.

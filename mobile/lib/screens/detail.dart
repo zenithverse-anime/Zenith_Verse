@@ -223,6 +223,7 @@ class _DetailScreenState extends State<DetailScreen> {
                           ),
                       ]),
                     ),
+                    _RelatedSections(id: widget.id),
                     const SizedBox(height: 24),
                     Row(children: [
                       Expanded(child: Text('Reviews', style: serif.copyWith(fontSize: 18, color: p.ink))),
@@ -339,5 +340,84 @@ class _TrailerPlayerState extends State<TrailerPlayer> {
       );
     }
     return YoutubePlayer(controller: _c!, aspectRatio: 16 / 9);
+  }
+}
+
+/// Upcoming seasons, OVAs and movies, similar anime and more from the same genres. Loads after the page, so the page opens fast.
+class _RelatedSections extends StatefulWidget {
+  final int id;
+  const _RelatedSections({required this.id});
+  @override
+  State<_RelatedSections> createState() => _RelatedSectionsState();
+}
+
+class _RelatedSectionsState extends State<_RelatedSections> {
+  Map<String, dynamic>? _d;
+  bool _failed = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    try {
+      final d = await Api.get('/api/v1/anime/${widget.id}/related', cache: true, ttlSec: 900);
+      if (mounted) setState(() => _d = d);
+    } catch (_) {
+      if (mounted) setState(() => _failed = true);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = Pal.of(context);
+    if (_failed) {
+      return Padding(
+        padding: const EdgeInsets.only(top: 18),
+        child: Row(children: [
+          Expanded(child: Text('Related anime could not load.', style: TextStyle(color: p.muted))),
+          TextButton(
+              onPressed: () {
+                setState(() => _failed = false);
+                _load();
+              },
+              child: const Text('Retry')),
+        ]),
+      );
+    }
+    if (_d == null) {
+      return const Padding(padding: EdgeInsets.only(top: 22), child: Skeleton(height: 190, radius: 18));
+    }
+    final genres = ((_d!['genres'] ?? []) as List).cast<String>();
+    final groups = <List<dynamic>>[
+      ['Seasons in this series', _d!['seasons']],
+      ['Upcoming and next seasons', _d!['upcoming']],
+      ['OVAs, movies and specials', _d!['extras']],
+      ['Similar anime', _d!['similar']],
+      ['More ${genres.isNotEmpty ? genres.first : 'anime'}', _d!['sameGenre']],
+    ];
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      for (final g in groups)
+        if (((g[1] ?? []) as List).isNotEmpty) ...[
+          const SizedBox(height: 22),
+          Text(g[0] as String, style: serif.copyWith(fontSize: 18, color: p.ink)),
+          const SizedBox(height: 10),
+          SizedBox(
+            height: 232,
+            child: ListView.separated(
+              scrollDirection: Axis.horizontal,
+              itemCount: (g[1] as List).length,
+              separatorBuilder: (_, __) => const SizedBox(width: 12),
+              itemBuilder: (_, i) {
+                final m = ((g[1] as List)[i] as Map).cast<String, dynamic>();
+                final rel = (m['relation'] ?? '') as String;
+                return PosterCard({...m, 'format': rel.isNotEmpty ? rel : m['format']}, width: 112);
+              },
+            ),
+          ),
+        ],
+    ]);
   }
 }

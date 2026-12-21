@@ -51,7 +51,7 @@ class AccountScreen extends StatelessWidget {
               ),
             ],
             const SizedBox(height: 22),
-            Center(child: Text('Zenith Verse app 1.2', style: TextStyle(color: p.muted, fontSize: 12))),
+            Center(child: Text('Zenith Verse app 1.3', style: TextStyle(color: p.muted, fontSize: 12))),
           ]),
         ),
       ),
@@ -209,6 +209,16 @@ class _SettingsState extends State<_Settings> {
           title: const Text('Airing & news alerts', style: TextStyle(fontWeight: FontWeight.w700)),
           subtitle: const Text('Show the red dot for new stories and episodes'),
         ),
+        if (Api.user?['owner'] == true) ...[
+          Divider(height: 1, color: p.line),
+          ListTile(
+            leading: Icon(Icons.shield_outlined, color: p.ink),
+            title: const Text('Owner dashboard', style: TextStyle(fontWeight: FontWeight.w700)),
+            subtitle: const Text('Opens the secure owner sign-in in your browser'),
+            trailing: const Icon(Icons.open_in_new_rounded, size: 18),
+            onTap: () => openLink('${Api.base}/owner'),
+          ),
+        ],
         Divider(height: 1, color: p.line),
         ListTile(
           leading: SocialIcon('instagram', size: 24, color: p.ink),
