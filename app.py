@@ -7,7 +7,7 @@ from pathlib import Path
 from urllib.parse import urlparse, urlencode
 
 import requests
-from flask import Flask, request, redirect, url_for, session, flash, render_template_string, abort, jsonify, g, Response
+from flask import Flask, request, redirect, url_for, session, flash, render_template_string, abort, jsonify, g, Response, send_from_directory
 from markupsafe import Markup, escape
 from werkzeug.security import generate_password_hash, check_password_hash
 
@@ -2799,6 +2799,15 @@ def ads_txt():
     if not ADSENSE_CLIENT:
         abort(404)
     return Response("google.com, %s, DIRECT, f08c47fec0942fa0\n" % ADSENSE_CLIENT.replace("ca-pub-", "pub-"), mimetype="text/plain")
+
+# ---- Jiaxun link-in-bio page (plain static files in jiaxun/) ----------------
+@app.route("/jiaxun/")
+def jiaxun_links():
+    return send_from_directory(ROOT / "jiaxun", "index.html")
+
+@app.route("/jiaxun/<path:filename>")
+def jiaxun_files(filename):
+    return send_from_directory(ROOT / "jiaxun", filename)
 
 @app.route("/healthz")
 def healthz():
