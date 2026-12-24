@@ -35,9 +35,9 @@ anime news, reviews and your own watch list.</p>
 
 ## Get the Android app
 
-1. Open the **Actions** tab of this repository and choose **Build Android app (APK)**.
-2. Tap **Run workflow** (or open the newest finished run).
-3. Download **Zenith-Verse-APK** from the *Artifacts* section and install `app-arm64-v8a-release.apk`.
+1. Open the [**latest release**](../../releases/latest) of this repository.
+2. Under *Assets*, download **Zenith-Verse-universal.apk** (works on every phone).
+3. Open the file on your Android phone and tap **Install**. If asked, allow installs from your browser.
 
 Details and build options: [`mobile/README.md`](mobile/README.md).
 
