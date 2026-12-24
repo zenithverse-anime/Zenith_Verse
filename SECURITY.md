@@ -1,21 +1,24 @@
 # Security Policy
 
-## Supported Versions
+## Reporting a vulnerability
 
-Use this section to tell people about which versions of your project are
-currently being supported with security updates.
+Please report security problems **privately**, not as a public issue.
 
-| Version | Supported          |
-| ------- | ------------------ |
-| 5.1.x   | :white_check_mark: |
-| 5.0.x   | :x:                |
-| 4.0.x   | :white_check_mark: |
-| < 4.0   | :x:                |
+- Email: **zenithverse07@gmail.com** (subject: `Security: Zenith Verse`)
+- Or use GitHub's "Report a vulnerability" button on the Security tab of this repository.
 
-## Reporting a Vulnerability
+Include what you found, the steps to reproduce it, and which part is affected (website, app or API). Please do not access other people's data or disrupt the service while testing.
+We aim to reply within 7 days and to fix confirmed problems as quickly as we can.
 
-Use this section to tell people how to report a vulnerability.
+The same contact is published at `https://zenithverse.pythonanywhere.com/.well-known/security.txt`.
 
-Tell them where to go, how often they can expect to get an update on a
-reported vulnerability, what to expect if the vulnerability is accepted or
-declined, etc.
+## Supported versions
+
+Only the latest release is supported. Please update the app and website before reporting.
+
+## What the project does for security
+
+- Passwords are stored hashed (scrypt); sign-in, signup and reset are rate limited with a human check.
+- The owner/admin area is a separate sign-in enforced on the server.
+- No secrets are kept in the repository; they are set as environment variables on the server.
+- Users can delete their own account and data from the website and the app.

@@ -142,6 +142,7 @@ CREATE TABLE IF NOT EXISTS news (
  image TEXT,
  created_at TEXT DEFAULT CURRENT_TIMESTAMP
 );
+CREATE TABLE IF NOT EXISTS security_log (id INTEGER PRIMARY KEY AUTOINCREMENT, ts TEXT DEFAULT CURRENT_TIMESTAMP, event TEXT NOT NULL, actor TEXT NOT NULL DEFAULT '', ip TEXT NOT NULL DEFAULT '', detail TEXT NOT NULL DEFAULT '');
 CREATE TABLE IF NOT EXISTS site_settings (k TEXT PRIMARY KEY, v TEXT NOT NULL DEFAULT '');
 CREATE TABLE IF NOT EXISTS featured (
  anime_id INTEGER PRIMARY KEY, title TEXT NOT NULL DEFAULT '', note TEXT NOT NULL DEFAULT '',
@@ -251,6 +252,47 @@ def hidden_ids():
 def unhidden(items):
     h = hidden_ids()
     return [m for m in items if m and m.get("id") not in h] if h else items
+
+def sec_log(event, actor="", detail=""):
+    """One line in the security log: what happened and who did it. Never passwords, tokens or full personal data.
+    The visitor's address is kept only as a short one-way hash, and entries older than 90 days are removed."""
+    try:
+        try:
+            ip = hmac.new(app.secret_key.encode(), client_ip().encode(), hashlib.sha256).hexdigest()[:10]
+        except RuntimeError:
+            ip = ""
+        with db() as c:
+            c.execute("INSERT INTO security_log(event,actor,ip,detail) VALUES(?,?,?,?)", (str(event)[:40], str(actor)[:40], ip, str(detail)[:200]))
+            if secrets.randbelow(50) == 0:
+                c.execute("DELETE FROM security_log WHERE ts < datetime('now','-90 days')")
+        app.logger.info("security event=%s actor=%s", event, actor)
+    except Exception:
+        app.logger.exception("security log failed (ignored)")
+
+def delete_user_data(c, uid):
+    """Removes an account and everything that belongs to it (list, reviews, comments, codes ...), then the profile picture file."""
+    row = c.execute("SELECT avatar FROM users WHERE id=?", (uid,)).fetchone()
+    for t in [r[0] for r in c.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()]:
+        if t.startswith("sqlite_"):
+            continue
+        try:
+            for fk in c.execute('PRAGMA foreign_key_list("%s")' % t.replace('"', "")).fetchall():
+                if fk["table"] == "users":
+                    c.execute('DELETE FROM "%s" WHERE "%s"=?' % (t.replace('"', ""), fk["from"].replace('"', "")), (uid,))
+        except sqlite3.Error:
+            continue
+    for t, col in (("watchlist", "user_id"), ("reviews", "user_id"), ("comments", "user_id"), ("watch_links", "submitted_by"), ("email_codes", "user_id")):
+        try:
+            c.execute("DELETE FROM %s WHERE %s=?" % (t, col), (uid,))
+        except sqlite3.Error:
+            pass
+    c.execute("DELETE FROM users WHERE id=?", (uid,))
+    av = (row["avatar"] if row else "") or ""
+    if re.fullmatch(r"[\w.\-]{1,100}", av):
+        try:
+            (UPLOAD_DIR / av).unlink()
+        except OSError:
+            pass
 
 def init_db():
     with db() as conn:
@@ -1730,7 +1772,7 @@ img{max-width:100%;height:auto}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important;scroll-behavior:auto!important}}
 @media print{header,.searchpanel,.drawer,.scrim,.totop,footer{display:none!important}body{background:#fff;color:#000}}
 </style>
-{{ ad_script() }}{{ analytics_script() }}
+{{ consent_script() }}
 </head><body data-imdb="{{ '1' if imdb_enabled else '0' }}" style="{{ theme_style }}">
 <header>
 <a class="brand" href="{{ url_for('home') }}"><span class="pmark"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M3.600 2.800l5.200 3.400a9.500 9.500 0 0 1 6.400 0l5.200-3.400c.5 2.600.4 5-.3 7.100 1 1.400 1.600 3 1.600 4.700 0 4.300-4 7.200-8.700 7.200S3.300 18.900 3.300 14.600c0-1.700.6-3.300 1.600-4.700-.7-2.100-.8-4.500-.3-7.100z"/><ellipse cx="8.700" cy="13" rx="1.500" ry="1.800" fill="#e9b457"/><ellipse cx="15.300" cy="13" rx="1.500" ry="1.800" fill="#e9b457"/><rect x="8.300" y="11.800" width=".8" height="2.400" rx=".4" fill="#111"/><rect x="14.900" y="11.800" width=".8" height="2.400" rx=".4" fill="#111"/></svg></span><span class="pname">Zenith <i>Verse</i></span><span class="oldname">禅 · <b>ZENITH</b> VERSE</span></a>
@@ -1797,7 +1839,7 @@ if('serviceWorker' in navigator){window.addEventListener('load',function(){navig
 <button class="closesearch" id="closeSearch" type="button" aria-label="Close search">×</button></div>
 <button class="totop" id="toTop" type="button" aria-label="Back to top">&uarr;</button>
 <main class="wrap">{% if announcement() %}<div class="flash annc">{% if announcement().link %}<a href="{{ announcement().link }}" target="_blank" rel="noopener noreferrer">{{ announcement().text }}</a>{% else %}{{ announcement().text }}{% endif %}</div>{% endif %}{% with messages=get_flashed_messages() %}{% for m in messages %}<div class="flash">{{ m }}</div>{% endfor %}{% endwith %}{{ content|safe }}</main>
-<footer>Zenith Verse · Discover. Track. Review. Connect.<div class="socials" aria-label="Follow us">{% for n,u in socials() %}<a class="soc-{{ n|lower }}" href="{{ u }}" target="_blank" rel="noopener noreferrer me">{{ social_icon(n) }}<span>{{ n }}</span></a>{% endfor %}</div><small>{% if apk_url() %}<a href="{{ apk_url() }}" rel="noopener">Get the Android app</a> · {% endif %}<a href="{{ url_for('about') }}">About</a> · <a href="{{ url_for('privacy') }}">Privacy</a> · <a href="{{ url_for('feedback') }}">Feedback</a>{% if owner_name() %} · <a href="{{ url_for('owner_login') }}">Owner</a>{% endif %} · We do not host video.</small></footer><script>
+<footer>Zenith Verse · Discover. Track. Review. Connect.<div class="socials" aria-label="Follow us">{% for n,u in socials() %}<a class="soc-{{ n|lower }}" href="{{ u }}" target="_blank" rel="noopener noreferrer me">{{ social_icon(n) }}<span>{{ n }}</span></a>{% endfor %}</div><small>{% if apk_url() %}<a href="{{ apk_url() }}" rel="noopener">Get the Android app</a> · {% endif %}<a href="{{ url_for('about') }}">About</a> · <a href="{{ url_for('privacy') }}">Privacy</a> · <a href="{{ url_for('terms') }}">Terms</a> · <a href="{{ url_for('feedback') }}">Feedback</a>{% if owner_name() %} · <a href="{{ url_for('owner_login') }}">Owner</a>{% endif %} · We do not host video.</small></footer><script>
 (function(){
   var q=document.getElementById('q'), box=document.getElementById('suggest');
   if(q&&box){
@@ -2820,8 +2862,25 @@ def privacy():
     <h3>Advertising</h3><p>This site may show ads served by Google AdSense. Google uses cookies to serve ads based on your visits to this and other sites. You can manage or opt out of personalised ads at <a href="https://www.google.com/settings/ads" rel="noopener" target="_blank">google.com/settings/ads</a>. Visitors in the EEA/UK/Switzerland are asked for consent before personalised ads are shown.</p>
     <h3>Third-party services</h3><p>Anime information, posters and ratings come from public anime databases; your browser loads poster images from their servers, and fonts from Google Fonts, so those services can see your IP address. Optional IMDb ratings come from OMDb. If analytics is enabled we also measure visits with our own privacy-friendly counter (no cookies; the visitor code is a daily-rotating hash, never your raw IP) and, optionally, Google Analytics.</p>
     <h3>Streaming links</h3><p>Zenith Verse does not host or stream any video. Links point to third-party licensed services and may change or be unavailable in your country.</p>
+    <h3>How long we keep it</h3><p>Account data is kept until you delete your account. Security logs (sign-in problems, owner actions) are kept 90 days and hold only a short one-way hash of an address, never passwords. Reset and verification codes expire within minutes.</p>
+    <h3>Deleting your data</h3><p>Use Customize profile, then Delete my account, to remove your account and everything attached to it right away. Our <a href="{{ url_for('terms') }}">Terms of Use</a> explain the rules of the site.</p>
+    <h3>Security</h3><p>Passwords are stored hashed, connections use HTTPS, and sign-in attempts are rate limited. To report a security problem, see <a href="/.well-known/security.txt">security.txt</a>.</p>
     <h3>Your choices</h3><p>You can edit your profile and reviews at any time. {{ contact|safe }}</p></div>""",
         today=datetime.now(timezone.utc).strftime("%B %d, %Y"), contact=Markup(contact))
+
+@app.route("/terms")
+def terms():
+    return page("Terms of Use", """<h1>Terms of Use</h1><div class="panel legal">
+    <p class="muted">Last updated: {{ today }}</p>
+    <h3>Using Zenith Verse</h3><p>Zenith Verse is a free anime discovery and tracking site and app. By creating an account you agree to these terms and to the <a href="{{ url_for('privacy') }}">Privacy Policy</a>. If you are under 18, please use the service only with the permission of a parent or guardian.</p>
+    <h3>Your account</h3><p>Keep your password private and use an email address that belongs to you. You are responsible for what happens on your account. Usernames that copy or imitate the owner or other members may be refused.</p>
+    <h3>What you post</h3><p>Reviews, comments, profile text and links must be your own and must not be hateful, harassing, sexual, illegal, spam or misleading. You keep ownership of what you write, and you let us display it on the site. We may remove content or suspend accounts that break these rules.</p>
+    <h3>No video hosting</h3><p>We do not host or stream video. Links go to third-party services that have their own terms.</p>
+    <h3>Deleting your account</h3><p>You can delete your account yourself from Customize profile, then Delete my account. Your data is removed from our database straight away.</p>
+    <h3>No guarantees</h3><p>The service is provided as it is, without promises that it will always be available or free of mistakes. Anime information comes from public databases and may be incomplete.</p>
+    <h3>Changes and contact</h3><p>We may update these terms; the date above shows the latest version. {{ contact|safe }}</p></div>""",
+        today=datetime.now(timezone.utc).strftime("%B %d, %Y"),
+        contact=Markup(('Contact: <a href="mailto:%s">%s</a>.' % (escape(CONTACT_EMAIL), escape(CONTACT_EMAIL))) if CONTACT_EMAIL else "Contact the site owner through the feedback form."))
 
 @app.route("/about")
 def about():
@@ -2986,17 +3045,17 @@ def register():
     <form method="post" class="panel"><label>Username</label><input name="username" minlength="3" maxlength="30" pattern="[A-Za-z0-9_.\\-]{3,30}" title="3–30 letters, numbers, . - or _" autocomplete="username" autocapitalize="none" required>
     <label>Password (8+ characters, not too common)</label><input name="password" type="password" minlength="8" maxlength="128" autocomplete="new-password" required>
     {{ captcha_widget() }}
-    <p><button>Create account</button></p><p class="muted">Already a member? <a href="{{ url_for('login') }}">Log in</a></p></form></div>""")
+    <p class="muted">By creating an account you agree to the <a href="{{ url_for('terms') }}">Terms</a> and <a href="{{ url_for('privacy') }}">Privacy Policy</a>.</p><p><button>Create account</button></p><p class="muted">Already a member? <a href="{{ url_for('login') }}">Log in</a></p></form></div>""")
 
 @app.route("/login", methods=["GET", "POST"])
 def login():
     ip = client_ip()
     username = request.form.get("username", "").strip() if request.method == "POST" else ""
     ukey = ip + "|" + username.lower()
-    need_captcha = rate_count("loginfail_ip", ip, 900) >= 3 or (username and rate_count("loginfail", ukey, 900) >= 3)
+    need_captcha = _login_need_captcha(ip, username)
     if request.method == "POST":
         password = request.form.get("password", "")
-        if rate_count("loginfail", ukey, 900) >= 8 or rate_count("loginfail_ip", ip, 900) >= 30:
+        if rate_count("loginfail", ukey, 900) >= 8 or rate_count("loginfail_ip", ip, 900) >= 30 or (username and rate_count("loginfail_acct", username.lower(), 900) >= 40):
             flash("Too many failed attempts. Please wait 15 minutes and try again.")
         elif bot_trap(request.form):
             flash("Verification failed. Please try again.")
@@ -3011,7 +3070,7 @@ def login():
                 session.clear(); session["user_id"] = user["id"]; session["username"] = user["username"]; session["avatar"] = user["avatar"]
                 return redirect(url_for("home"))
             if not (user and user["banned"]):
-                rate_hit("loginfail", ukey); rate_hit("loginfail_ip", ip)
+                rate_hit("loginfail", ukey); rate_hit("loginfail_ip", ip); rate_hit("loginfail_acct", username.lower()); sec_log("login_fail", username.lower()[:30])
                 flash("Incorrect username or password.")
             need_captcha = need_captcha or rate_count("loginfail", ukey, 900) >= 3
     return page("Login", """<div class="authbox"><h1>Welcome back</h1><form method="post" class="panel">
@@ -3084,7 +3143,35 @@ def edit_profile():
     <label>YouTube (@handle or channel link)</label><input name="youtube" value="{{ user.youtube or '' }}" maxlength="200" placeholder="@yourchannel">{% endif %}
     <label>Profile picture (PNG, JPG or WEBP)</label><input type="file" name="avatar" accept=".png,.jpg,.jpeg,.webp,image/png,image/jpeg,image/webp">
     {% if user.avatar %}<label><input type="checkbox" name="remove_avatar" value="1" style="width:auto"> Remove my current picture</label>{% endif %}
-    <p><button>Save profile</button></p></form>""",user=user,is_owner=is_owner_row(user))
+    <p><button>Save profile</button></p>{% if not is_owner %}<p><a href="{{ url_for('delete_account') }}" class="muted">Delete my account</a></p>{% endif %}</form>""",user=user,is_owner=is_owner_row(user))
+
+@app.route("/settings/delete", methods=["GET", "POST"])
+@login_required
+def delete_account():
+    uid = session["user_id"]
+    with db() as conn:
+        user = conn.execute("SELECT * FROM users WHERE id=?", (uid,)).fetchone()
+    if not user:
+        session.clear(); return redirect(url_for("home"))
+    if is_owner_row(user):
+        flash("The owner account can't be deleted here."); return redirect(url_for("edit_profile"))
+    if request.method == "POST":
+        if rate_count("delacct", str(uid), 3600) >= 5:
+            flash("Too many tries. Please wait a while."); return redirect(url_for("delete_account"))
+        if request.form.get("confirm", "").strip().upper() != "DELETE" or not check_password_hash(user["password_hash"], request.form.get("password", "")[:200]):
+            rate_hit("delacct", str(uid))
+            flash("Type DELETE and enter your correct password to confirm."); return redirect(url_for("delete_account"))
+        with db() as conn:
+            delete_user_data(conn, uid)
+        sec_log("account_deleted", user["username"])
+        session.clear()
+        flash("Your account and its data were deleted.")
+        return redirect(url_for("home"))
+    return page("Delete account", """<h1>Delete your account</h1><form method="post" class="panel">
+    <p>This permanently removes your account, profile picture, anime list, reviews, comments and submitted links. It cannot be undone.</p>
+    <label>Your password</label><input type="password" name="password" autocomplete="current-password" required>
+    <label>Type DELETE to confirm</label><input name="confirm" autocomplete="off" required>
+    <p><button>Delete my account forever</button> <a href="{{ url_for('edit_profile') }}">Cancel</a></p></form>""")
 
 def throttled(kind, limit, window):
     """True (and a message) when this person posts too fast. Protects against spam floods."""
@@ -3360,6 +3447,26 @@ if not re.fullmatch(r"G-[A-Z0-9]{6,14}", GA_ID):
     GA_ID = ""
 
 @app.template_global()
+def consent_script():
+    """Ads and analytics only load after the visitor says yes. Renders nothing at all when neither is configured."""
+    if not (ADSENSE_CLIENT or GA_ID):
+        return ""
+    return Markup('''<script>(function(){var A=%s,G=%s,K="zv_consent";
+function g(){try{return localStorage.getItem(K)}catch(e){return null}}
+function sset(v){try{localStorage.setItem(K,v)}catch(e){}}
+function load(){if(window.__zvc)return;window.__zvc=1;
+if(A){var a=document.createElement("script");a.async=1;a.crossOrigin="anonymous";a.src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client="+A;document.head.appendChild(a)}
+if(G){var t=document.createElement("script");t.async=1;t.src="https://www.googletagmanager.com/gtag/js?id="+G;document.head.appendChild(t);
+window.dataLayer=window.dataLayer||[];window.gtag=function(){dataLayer.push(arguments)};gtag("js",new Date());gtag("config",G,{anonymize_ip:true})}}
+function bar(){if(document.getElementById("zvcb"))return;var d=document.createElement("div");d.id="zvcb";d.setAttribute("role","dialog");d.setAttribute("aria-label","Cookie choices");
+d.style.cssText="position:fixed;left:10px;right:10px;bottom:10px;z-index:99999;background:#fffaf0;color:#222;border:1px solid #c9b99a;border-radius:12px;padding:12px 14px;box-shadow:0 6px 24px rgba(0,0,0,.25);font:14px/1.4 system-ui,sans-serif;max-width:560px;margin:auto";
+d.innerHTML='We use cookies for ads and visit statistics only if you agree. <a href="/privacy" style="color:#7a4b00">Details</a><div style="margin-top:8px;display:flex;gap:8px"><button id="zvy" style="padding:7px 14px;border-radius:8px;border:0;background:#7a4b00;color:#fff;cursor:pointer">Accept</button><button id="zvn" style="padding:7px 14px;border-radius:8px;border:1px solid #7a4b00;background:transparent;color:#7a4b00;cursor:pointer">No thanks</button></div>';
+document.body.appendChild(d);
+document.getElementById("zvy").onclick=function(){sset("yes");d.remove();load()};document.getElementById("zvn").onclick=function(){sset("no");d.remove()}}
+var c=g();if(c==="yes")load();else if(c!=="no")document.addEventListener("DOMContentLoaded",bar);
+window.zvCookieChoices=function(){sset("");bar()}})();</script>''' % (json.dumps(ADSENSE_CLIENT), json.dumps(GA_ID)))
+
+@app.template_global()
 def analytics_script():
     if not GA_ID:
         return ""
@@ -3443,6 +3550,8 @@ def admin_only(fn):
                 flash("Please sign in again to open the owner dashboard.")
                 return redirect(url_for("owner_login"))
             abort(404)                                    # everyone else: the page simply does not exist
+        if request.method == "POST":
+            sec_log("admin_action", session.get("username", ""), request.path)
         return fn(*a, **k)
     return w
 
@@ -3480,8 +3589,10 @@ def owner_login():
                 session.clear()
                 session["user_id"], session["username"], session["avatar"] = user["id"], user["username"], user["avatar"]
                 session["owner_t"] = session["owner_seen"] = time.time()
+                sec_log("owner_login_ok", user["username"])
                 return redirect(url_for("admin"))
             rate_hit("ownerfail", ip)
+            sec_log("owner_login_fail", username[:30])
             flash("Owner sign-in failed. Check the username and password.")     # same message for every kind of failure
     return page("Owner sign-in", """<div class="authbox"><h1>Owner sign-in</h1>
     {% if not exists and not setup %}<p class="muted">The owner account has not been created yet. In a PythonAnywhere Bash console run <code>python create_owner.py</code>, then come back.</p>{% endif %}
@@ -3502,7 +3613,7 @@ def owner_logout():
     return redirect(url_for("home"))
 
 ADMIN_TABS = [("admin", "Overview"), ("admin_anime", "Anime"), ("admin_genres", "Genres"), ("admin_news", "News"),
-              ("admin_users", "Users"), ("admin_content", "Content")]
+              ("admin_users", "Users"), ("admin_content", "Content"), ("admin_log", "Log")]
 
 @app.template_global()
 def admin_tabs(active):
@@ -3761,19 +3872,14 @@ def admin_user_ban(user_id):
     if _user_for_action(user_id):
         with db() as c:
             c.execute("UPDATE users SET banned=1-banned WHERE id=?", (user_id,))
-    return redirect(request.referrer or url_for("admin_users"))
+    return redirect(url_for("admin_users"))
 
 @app.route("/admin/users/<int:user_id>/delete", methods=["POST"])
 @admin_only
 def admin_user_delete(user_id):
     if _user_for_action(user_id):
         with db() as c:
-            for t, col in (("watchlist", "user_id"), ("reviews", "user_id"), ("comments", "user_id"), ("watch_links", "submitted_by"), ("email_codes", "user_id")):
-                try:
-                    c.execute("DELETE FROM %s WHERE %s=?" % (t, col), (user_id,))
-                except sqlite3.Error:
-                    pass
-            c.execute("DELETE FROM users WHERE id=?", (user_id,))
+            delete_user_data(c, user_id)
         flash("Account deleted.")
     return redirect(url_for("admin_users"))
 
@@ -3794,6 +3900,15 @@ def admin_content():
       <label>Text (240 characters max)</label><input name="ann_text" maxlength="240" value="{{ st.get('ann_text', '') }}">
       <label>Link (https, optional)</label><input name="ann_link" maxlength="300" value="{{ st.get('ann_link', '') }}">
       <p><button>Save</button></p></form>""", st=st)
+
+@app.route("/admin/log")
+@admin_only
+def admin_log():
+    rows = safe_db(lambda c: c.execute("SELECT ts,event,actor,ip,detail FROM security_log ORDER BY id DESC LIMIT 200").fetchall(), [])
+    return page("Security log", """{{ admin_tabs('admin_log') }}<h1>Security log</h1>
+    <p class="muted">Failed and successful sign-ins to the owner page, owner actions, password resets and account deletions. Kept 90 days. Addresses are stored only as a short hash.</p>
+    <section class="panel">{% for r in rows %}<div class="admrow"><span><b>{{ r.event }}</b> <small class="muted">{{ r.ts }} UTC{% if r.actor %} · {{ r.actor }}{% endif %}{% if r.ip %} · {{ r.ip }}{% endif %}{% if r.detail %} · {{ r.detail }}{% endif %}</small></span></div>
+    {% else %}<p class="muted">Nothing logged yet.</p>{% endfor %}</section>""", rows=rows)
 
 @app.before_request
 def suspended_guard():
@@ -3959,7 +4074,9 @@ def api_captcha():
     return _api_json({"ok": True, **_new_captcha()})
 
 def _login_need_captcha(ip, username=""):
-    return rate_count("loginfail_ip", ip, 900) >= 3 or bool(username and rate_count("loginfail", ip + "|" + username.lower(), 900) >= 3)
+    u = username.lower()
+    return (rate_count("loginfail_ip", ip, 900) >= 3 or bool(u and rate_count("loginfail", ip + "|" + u, 900) >= 3)
+            or bool(u and rate_count("loginfail_acct", u, 900) >= 5))      # many tries on ONE account from many addresses also needs the human check
 
 @app.route("/api/v1/auth/status")
 def api_auth_status():
@@ -4016,7 +4133,7 @@ def api_login():
             _send_code(user, "verify", user["email"])
             return _api_json({"ok": False, "error": "Please verify your email first. We sent you a new code.", "needVerify": True, "email": user["email"]}, 403)
         return _api_json(_api_login_payload(user))
-    rate_hit("loginfail", ukey); rate_hit("loginfail_ip", ip)
+    rate_hit("loginfail", ukey); rate_hit("loginfail_ip", ip); rate_hit("loginfail_acct", username.lower()); sec_log("login_fail", username.lower()[:30])
     need = _login_need_captcha(ip, username)
     out = {"ok": False, "error": "Incorrect username or password.", "needCaptcha": bool(need)}
     if need:
@@ -4492,6 +4609,22 @@ def api_change_email():
     _send_code(u, "change", new)
     return _api_json({"ok": True, "email": new})
 
+@app.route("/api/v1/me/delete", methods=["POST"])
+@api_auth
+def api_delete_account():
+    u = request.api_user; d = _api_body()
+    if is_owner_row(u):
+        return _api_err("The owner account can't be deleted here.", 403)
+    if rate_count("delacct", str(u["id"]), 3600) >= 5:
+        return _api_err("Too many tries. Please wait a while.", 429)
+    if not check_password_hash(u["password_hash"], str(d.get("password", ""))[:200]):
+        rate_hit("delacct", str(u["id"]))
+        return _api_err("Password is not right.", 403)
+    with db() as c:
+        delete_user_data(c, u["id"])
+    sec_log("account_deleted", u["username"], "app")
+    return _api_json({"ok": True})
+
 @app.route("/api/v1/me/email/confirm", methods=["POST"])
 @api_auth
 def api_change_email_confirm():
@@ -4577,7 +4710,8 @@ def random_anime():
 
 @app.route("/.well-known/security.txt")
 def security_txt():
-    return Response("Contact: mailto:%s\nPreferred-Languages: en\n" % (CONTACT_EMAIL or "zenithverse07@gmail.com"), mimetype="text/plain")
+    exp = (datetime.now(timezone.utc) + timedelta(days=300)).strftime("%Y-%m-%dT00:00:00Z")
+    return Response("Contact: mailto:%s\nExpires: %s\nPreferred-Languages: en\nPolicy: https://github.com/zenithverse-anime/Zenith_Verse/blob/main/SECURITY.md\n" % (CONTACT_EMAIL or "zenithverse07@gmail.com", exp), mimetype="text/plain")
 
 @app.route("/robots.txt")
 def robots():

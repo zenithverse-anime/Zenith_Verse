@@ -22,7 +22,7 @@ if problem:
 A.init_db()
 with A.db() as c:
     row = c.execute("SELECT id FROM users WHERE lower(username)=lower(?)", (name,)).fetchone()
-    h = generate_password_hash(pw)
+    h = A.hash_pw(pw)
     if row:
         c.execute("UPDATE users SET password_hash=?, is_verified=1 WHERE id=?", (h, row["id"]))
         print("Owner account already existed: password updated.")

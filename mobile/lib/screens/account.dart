@@ -138,6 +138,9 @@ class _ProfileState extends State<_Profile> {
         Wrap(spacing: 8, children: [
           if (email.isNotEmpty) TextButton.icon(onPressed: () => Navigator.of(context).push(slideRoute(ForgotPasswordScreen(email: email))), icon: const Icon(Icons.lock_reset_rounded, size: 18), label: const Text('Change password')),
           TextButton.icon(onPressed: () async { await changeEmailFlow(context); if (mounted) setState(() {}); }, icon: const Icon(Icons.alternate_email_rounded, size: 18), label: Text(email.isEmpty ? 'Add email' : 'Change email')),
+          TextButton.icon(onPressed: () => _deleteAccount(context), icon: const Icon(Icons.delete_outline_rounded, size: 18), label: const Text('Delete account')),
+          TextButton.icon(onPressed: () => openLink('${Api.base}/terms'), icon: const Icon(Icons.description_outlined, size: 18), label: const Text('Terms')),
+          TextButton.icon(onPressed: () => openLink('${Api.base}/privacy'), icon: const Icon(Icons.privacy_tip_outlined, size: 18), label: const Text('Privacy')),
         ]),
         Row(children: [
           _Stat('${_stats?['list'] ?? '–'}', 'In my list'),
@@ -252,4 +255,55 @@ class _SettingsState extends State<_Settings> {
       ]),
     );
   }
+}
+
+Future<void> _deleteAccount(BuildContext context) async {
+  final pass = TextEditingController();
+  var busy = false;
+  String? error;
+  await showDialog<void>(
+    context: context,
+    barrierDismissible: false,
+    builder: (ctx) => StatefulBuilder(
+      builder: (ctx, set) => AlertDialog(
+        title: const Text('Delete account?'),
+        content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+          const Text('This permanently removes your account, list, reviews and comments. It cannot be undone.'),
+          const SizedBox(height: 12),
+          TextField(controller: pass, obscureText: true, decoration: const InputDecoration(labelText: 'Your password')),
+          if (error != null) Padding(padding: const EdgeInsets.only(top: 8), child: Text(error!, style: const TextStyle(color: Colors.red))),
+        ]),
+        actions: [
+          TextButton(onPressed: busy ? null : () => Navigator.pop(ctx), child: const Text('Cancel')),
+          TextButton(
+            onPressed: busy
+                ? null
+                : () async {
+                    set(() {
+                      busy = true;
+                      error = null;
+                    });
+                    try {
+                      await Api.deleteAccount(pass.text);
+                      await Api.logout();
+                      if (ctx.mounted) Navigator.pop(ctx);
+                      if (context.mounted) toast(context, 'Account deleted');
+                    } on ApiError catch (e) {
+                      set(() {
+                        error = e.message;
+                        busy = false;
+                      });
+                    } catch (_) {
+                      set(() {
+                        error = 'Could not delete right now. Please try again.';
+                        busy = false;
+                      });
+                    }
+                  },
+            child: const Text('Delete', style: TextStyle(color: Colors.red)),
+          ),
+        ],
+      ),
+    ),
+  );
 }

@@ -5,3 +5,6 @@ __pycache__/
 *.pyc
 .env
 venv/
+
+AUDIT.md
+AUDIT*.md

@@ -235,6 +235,16 @@ class _AuthScreenState extends State<AuthScreen> {
                 TextField(controller: _cap, autocorrect: false, textCapitalization: TextCapitalization.characters, textInputAction: TextInputAction.done, onSubmitted: (_) => _submit(), decoration: const InputDecoration(hintText: 'Type the characters you see')),
               ],
               _ErrorText(_error),
+              if (_signup)
+                Padding(
+                  padding: const EdgeInsets.only(top: 10),
+                  child: Wrap(alignment: WrapAlignment.center, crossAxisAlignment: WrapCrossAlignment.center, children: [
+                    const Text('By creating an account you agree to the ', style: TextStyle(fontSize: 12)),
+                    GestureDetector(onTap: () => openLink('${Api.base}/terms'), child: const Text('Terms', style: TextStyle(fontSize: 12, decoration: TextDecoration.underline))),
+                    const Text(' and ', style: TextStyle(fontSize: 12)),
+                    GestureDetector(onTap: () => openLink('${Api.base}/privacy'), child: const Text('Privacy Policy', style: TextStyle(fontSize: 12, decoration: TextDecoration.underline))),
+                  ]),
+                ),
               const SizedBox(height: 18),
               SizedBox(height: 52, child: FilledButton(onPressed: _busy ? null : _submit, child: _Busy(_busy, _signup ? 'Create account' : 'Log in'))),
               const SizedBox(height: 8),

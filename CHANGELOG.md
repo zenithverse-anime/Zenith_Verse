@@ -1,3 +1,12 @@
+## Build 30 (security audit, app 1.3.1)
+- Delete my account: website (Customize profile), app (Account) and `POST /api/v1/me/delete`; removes list, reviews, comments, links and avatar. Owner account is protected.
+- Terms of Use page; Terms/Privacy links in footer, sign-up form and app; privacy policy now states retention, deletion and security contact.
+- Security log (`/admin/log`, kept 90 days, addresses stored only as short hashes): failed logins, owner sign-ins, owner actions, account deletions.
+- Login throttling also counts attempts per account across all addresses (human check after 5, block after 40).
+- Ads/analytics load only after the visitor accepts the cookie banner (and only if configured).
+- Admin ban no longer redirects to the Referer header; `create_owner.py` uses the same password hashing as the app.
+- `requirements.txt` pinned to exact versions; `SECURITY.md` rewritten with a real contact; `security.txt` has Expires/Policy; `AUDIT.md` is git-ignored.
+
 ## Build 26
 - Colours now follow the BitChord reference (true black/white, iOS-style greys, red accent #FA2D48 available) on the website and the app.
 

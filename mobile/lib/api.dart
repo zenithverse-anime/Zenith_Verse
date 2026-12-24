@@ -255,6 +255,8 @@ class Api {
     authChanged.value++;
   }
 
+  static Future<void> deleteAccount(String password) => send('POST', '/api/v1/me/delete', {'password': password});
+
   static Future<void> logout() async {
     token = null;
     user = null;
